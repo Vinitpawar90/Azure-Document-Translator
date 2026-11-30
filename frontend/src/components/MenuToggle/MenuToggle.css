@@ -1,0 +1,29 @@
+.menu-toggle {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 50%;
+  background: #f0f2f5;
+  color: var(--color-text);
+  transition: background var(--transition);
+}
+
+.menu-toggle:hover {
+  background: #e3e6ea;
+}
+
+.menu-toggle:active {
+  background: #d6dae0;
+}
+
+.menu-toggle__icon {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}

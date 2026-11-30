@@ -1,0 +1,20 @@
+.footer {
+  padding: var(--space-sm) var(--space-md) var(--space-md);
+  text-align: center;
+}
+
+.footer__feedback {
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 0.8rem;
+  font-style: italic;
+  color: var(--color-text-muted);
+  text-decoration: none;
+  transition: color var(--transition);
+}
+
+.footer__feedback:hover {
+  color: var(--color-primary);
+  text-decoration: underline;
+}

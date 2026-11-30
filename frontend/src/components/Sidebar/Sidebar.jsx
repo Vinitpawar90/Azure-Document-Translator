@@ -1,0 +1,68 @@
+import './Sidebar.css';
+
+const NAV_ITEMS = [
+  { id: 'translate', label: 'Translator', icon: '文' },
+  { id: 'history', label: 'History', icon: '🕘' },
+  { id: 'help', label: 'Help', icon: '?' },
+];
+
+/**
+ * Desktop: open = full width, closed = narrow strip of icons.
+ * Mobile:  open = slides in over the page, closed = hidden.
+ */
+function Sidebar({ open, isMobile, onClose, activeView, onNavigate, onNewTranslation, historyCount }) {
+  const collapsed = !open && !isMobile;
+  const classes = [
+    'sidebar',
+    collapsed && 'sidebar--collapsed',
+    isMobile && 'sidebar--drawer',
+    isMobile && open && 'sidebar--drawer-open',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  return (
+    <>
+      {isMobile && open && <div className="sidebar__backdrop" onClick={onClose} aria-hidden="true" />}
+
+      <aside id="app-sidebar" className={classes} aria-hidden={isMobile && !open ? true : undefined}>
+        <button
+          type="button"
+          className="sidebar__new"
+          onClick={onNewTranslation}
+          title={collapsed ? 'New translation' : undefined}
+        >
+          <span className="sidebar__new-icon" aria-hidden="true">＋</span>
+          <span className="sidebar__text">New translation</span>
+        </button>
+
+        <nav className="sidebar__nav" aria-label="Main">
+          {NAV_ITEMS.map((item) => {
+            const isActive = activeView === item.id;
+            const showBadge = item.id === 'history' && historyCount > 0;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`sidebar__item${isActive ? ' sidebar__item--active' : ''}`}
+                onClick={() => onNavigate(item.id)}
+                aria-current={isActive ? 'page' : undefined}
+                aria-label={collapsed ? item.label : undefined}
+                title={collapsed ? item.label : undefined}
+              >
+                <span className="sidebar__icon" aria-hidden="true">
+                  {item.icon}
+                  {showBadge && collapsed && <span className="sidebar__dot" />}
+                </span>
+                <span className="sidebar__text sidebar__label">{item.label}</span>
+                {showBadge && !collapsed && <span className="sidebar__badge">{historyCount}</span>}
+              </button>
+            );
+          })}
+        </nav>
+      </aside>
+    </>
+  );
+}
+
+export default Sidebar;

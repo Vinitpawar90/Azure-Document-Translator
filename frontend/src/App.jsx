@@ -1,0 +1,98 @@
+import { useCallback, useEffect, useState } from 'react';
+import Header from './components/Header/Header.jsx';
+import Sidebar from './components/Sidebar/Sidebar.jsx';
+import Footer from './components/Footer/Footer.jsx';
+import FeedbackDialog from './components/FeedbackDialog/FeedbackDialog.jsx';
+import TranslatePage from './pages/TranslatePage/TranslatePage.jsx';
+import HistoryPage from './pages/HistoryPage/HistoryPage.jsx';
+import HelpPage from './pages/HelpPage/HelpPage.jsx';
+import useTranslation from './hooks/useTranslation.js';
+import useHistory from './hooks/useHistory.js';
+import useMediaQuery from './hooks/useMediaQuery.js';
+import './App.css';
+
+const MOBILE_QUERY = '(max-width: 760px)';
+const SIDEBAR_KEY = 'sidebarOpen';
+
+function App() {
+  const [activeView, setActiveView] = useState('translate');
+  const history = useHistory();
+  const translation = useTranslation({ onFinished: history.refresh });
+
+  const isMobile = useMediaQuery(MOBILE_QUERY);
+  // Desktop remembers expanded/collapsed; mobile always starts closed
+  const [desktopOpen, setDesktopOpen] = useState(() => localStorage.getItem(SIDEBAR_KEY) !== 'false');
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const closeFeedback = useCallback(() => setFeedbackOpen(false), []);
+  const sidebarOpen = isMobile ? mobileOpen : desktopOpen;
+
+  useEffect(() => {
+    localStorage.setItem(SIDEBAR_KEY, String(desktopOpen));
+  }, [desktopOpen]);
+
+  // Close the mobile drawer when switching to desktop size, and on Escape
+  useEffect(() => {
+    if (!isMobile) setMobileOpen(false);
+  }, [isMobile]);
+
+  useEffect(() => {
+    if (!mobileOpen) return undefined;
+    const onKey = (e) => e.key === 'Escape' && setMobileOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileOpen]);
+
+  const toggleSidebar = () => {
+    if (isMobile) setMobileOpen((open) => !open);
+    else setDesktopOpen((open) => !open);
+  };
+
+  const navigate = (view) => {
+    if (view === 'history') history.refresh();
+    setActiveView(view);
+    setMobileOpen(false);
+  };
+
+  const startNewTranslation = () => {
+    if (translation.status !== 'loading') translation.reset();
+    navigate('translate');
+  };
+
+  return (
+    <div className="app">
+      <Header menuOpen={sidebarOpen} onMenuToggle={toggleSidebar} />
+
+      <div className="app__body">
+        <Sidebar
+          open={sidebarOpen}
+          isMobile={isMobile}
+          onClose={() => setMobileOpen(false)}
+          activeView={activeView}
+          onNavigate={navigate}
+          onNewTranslation={startNewTranslation}
+          historyCount={history.total}
+        />
+
+        <div className="app__content">
+          <main className="app__main">
+            {activeView === 'translate' && <TranslatePage translation={translation} />}
+            {activeView === 'history' && (
+              <HistoryPage
+                history={history}
+                languages={translation.languages}
+                onNewTranslation={startNewTranslation}
+              />
+            )}
+            {activeView === 'help' && <HelpPage />}
+          </main>
+
+          <Footer onFeedback={() => setFeedbackOpen(true)} />
+        </div>
+      </div>
+      <FeedbackDialog open={feedbackOpen} page={activeView} onClose={closeFeedback} />
+    </div>
+  );
+}
+
+export default App;

@@ -1,0 +1,70 @@
+"""Application settings loaded from backend/.env."""
+import os
+from pathlib import Path
+from typing import Dict, List
+
+from dotenv import load_dotenv
+
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+load_dotenv(BACKEND_DIR / ".env")
+
+
+def _is_unset(value: str) -> bool:
+    # Empty, or still the example value from .env.example
+    return not value or "your-" in value
+
+
+def _default_data_dir() -> Path:
+    # D: has the free space on this machine; fall back to backend/data elsewhere
+    drive_d = Path("D:/")
+    return drive_d / "translator-data" if drive_d.exists() else BACKEND_DIR / "data"
+
+
+class Settings:
+    # --- Azure Translator (documents + text) ---
+    AZURE_TRANSLATOR_KEY: str = os.getenv("AZURE_TRANSLATOR_KEY", "")
+    AZURE_TRANSLATOR_REGION: str = os.getenv("AZURE_TRANSLATOR_REGION", "")
+    AZURE_TRANSLATOR_ENDPOINT: str = os.getenv("AZURE_TRANSLATOR_ENDPOINT", "").rstrip("/")
+    AZURE_API_VERSION: str = os.getenv("AZURE_API_VERSION", "2024-05-01")
+
+    # Global Translator endpoints (work with the same key + region)
+    TEXT_TRANSLATE_URL: str = "https://api.cognitive.microsofttranslator.com/translate"
+    LANGUAGES_URL: str = "https://api.cognitive.microsofttranslator.com/languages"
+
+    # --- Azure AI Document Intelligence: OCR (text in images and in unreadable PDF lines) ---
+    AZURE_DOCINTEL_KEY: str = os.getenv("AZURE_DOCINTEL_KEY", "")
+    AZURE_DOCINTEL_ENDPOINT: str = os.getenv("AZURE_DOCINTEL_ENDPOINT", "").rstrip("/")
+    AZURE_DOCINTEL_API_VERSION: str = os.getenv("AZURE_DOCINTEL_API_VERSION", "2024-11-30")
+
+    FRONTEND_ORIGIN: str = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
+    MAX_FILE_SIZE_MB: int = int(os.getenv("MAX_FILE_SIZE_MB", "10"))
+
+    # --- Database + saved files (history, usage & cost, audit log) ---
+    DATA_DIR: Path = Path(os.getenv("DATA_DIR") or _default_data_dir())
+    DATABASE_PATH: Path = DATA_DIR / "app.db"
+    FILES_DIR: Path = DATA_DIR / "files"
+    # Saved files are deleted after this many days (0 = keep forever). The history
+    # record and its usage numbers are kept.
+    FILE_RETENTION_DAYS: int = int(os.getenv("FILE_RETENTION_DAYS", "30"))
+
+    @staticmethod
+    def _missing(values: Dict[str, str]) -> List[str]:
+        return [name for name, value in values.items() if _is_unset(value)]
+
+    def missing_values(self) -> List[str]:
+        """Translator settings that are not filled in yet."""
+        return self._missing({
+            "AZURE_TRANSLATOR_KEY": self.AZURE_TRANSLATOR_KEY,
+            "AZURE_TRANSLATOR_REGION": self.AZURE_TRANSLATOR_REGION,
+            "AZURE_TRANSLATOR_ENDPOINT": self.AZURE_TRANSLATOR_ENDPOINT,
+        })
+
+    def missing_docintel_values(self) -> List[str]:
+        """Document Intelligence settings that are not filled in yet."""
+        return self._missing({
+            "AZURE_DOCINTEL_KEY": self.AZURE_DOCINTEL_KEY,
+            "AZURE_DOCINTEL_ENDPOINT": self.AZURE_DOCINTEL_ENDPOINT,
+        })
+
+
+settings = Settings()
