@@ -1,139 +1,273 @@
 # Azure Document Translator
 
-Upload a document, choose a language, and download it translated, with the original layout kept.
-It uses the **Azure AI Translator synchronous Document Translation API**, so you need only an API key, a region and an endpoint. No Blob Storage is required.
+Upload a document or picture, choose a language, and download it translated, **in the same format and with the same layout**.
 
-- **Backend:** Python + FastAPI (keeps your Azure key on the server)
-- **Frontend:** React + Vite (one folder per component, each with its own CSS)
+The app runs on your own computer or server. The translation work is done by two Microsoft Azure services:
 
-Supported files (up to 10 MB). Every file comes back in the same format it was uploaded in:
+| Azure service | What it does here |
+| ------------- | ----------------- |
+| **Azure AI Translator** | Translates the text of documents, and of text found in pictures |
+| **Azure AI Document Intelligence** | Reads text in pictures and scanned pages (OCR), and repairs Hindi PDF text that can't be read directly |
 
-- Documents: `.docx .pdf .pptx .xlsx .txt .html .md .csv .tsv`
-- Images: `.jpg .jpeg .png .bmp .tif .tiff .webp`
+---
 
-**How PDFs work:** Azure's synchronous Document Translation rejects PDF
-("The format parameter is not valid"), so the backend converts PDF → DOCX with
-[pdf2docx](https://github.com/ArtifexSoftware/pdf2docx), translates the DOCX with Azure, then turns
-it back into a PDF with **Microsoft Word** (needs Windows + Word on the server, via `pywin32`).
-If Word is not available, the translated DOCX is returned instead.
-**Scanned PDFs** (pages that are pictures with no text, including "searchable" scans whose text
-layer is invisible) are translated like images: each page is read by Azure AI Document Intelligence,
-the lines are translated, and the translation is drawn over the original lines. A PDF with both kinds
-of page is split into runs, each translated its own way, and joined back in order. Up to 50 scanned
-pages per file; cost ≈ ₹0.14 per page for OCR plus text translation. The user sees a note asking them
-to check the result.
-Before translating, the backend also:
-- removes text that is invisible in the PDF (e.g. a copy of the text hidden under a photo),
-  which the Word conversion would otherwise bring to the front;
-- repairs Hindi/Devanagari text stored with a broken font map (doubled vowel signs and stray
-  symbols such as "पॉलि6सी" for "पॉलिसी", common in brochures from design tools). The user sees
-  a note when this happens;
-- re-reads lines whose letters are stored as unrelated symbols (decorative fonts, e.g. "Ëलस" for
-  "प्लस") with Azure AI Document Intelligence (OCR), one call per affected page (≈ ₹0.14), and puts the correct
-  text into the Word file before translation. Skipped if Document Intelligence is not configured;
-- corrects mirrored pictures, which pdf2docx would otherwise turn upside down.
+## Contents
 
-**How images work:** **Azure AI Document Intelligence** (Read model) finds each line of text and its position.
-Azure Translator translates the lines, and the backend covers each original line with its
-background colour and draws the translation in the same place (matching text colour, sized to fit)
-using PyMuPDF, which renders Hindi, Marathi, Tamil, Arabic, Chinese, etc. correctly.
-The result is saved in the original image format. Bold and decorative fonts become plain text.
+1. [What it can translate](#1-what-it-can-translate)
+2. [How to use it](#2-how-to-use-it)
+3. [How it works](#3-how-it-works)
+4. [Installing and running it](#4-installing-and-running-it)
+5. [Where data is stored](#5-where-data-is-stored)
+6. [Cost](#6-cost)
+7. [Limits and known issues](#7-limits-and-known-issues)
+8. [Troubleshooting](#8-troubleshooting)
+9. [For developers](#9-for-developers)
 
-Not supported: OpenDocument (`.odt .ods .odp`).
+---
 
-## 1. Azure setup
+## 1. What it can translate
 
-1. Create a **Translator** resource in the Azure Portal. Document Translation needs the **S1** tier or higher; the free F0 tier does not support it.
-2. Open **Keys and Endpoint** and copy:
-   - **Key 1**
-   - **Location/Region** (e.g. `centralindia`)
-   - The **Document Translation** endpoint: `https://<resource-name>.cognitiveservices.azure.com`
-3. **For images (and unreadable PDF lines):** create a **Document Intelligence** resource (Central India)
-   and copy its **Key** and **Endpoint** into `AZURE_DOCINTEL_KEY` and `AZURE_DOCINTEL_ENDPOINT`.
-   Use the **S0** tier for real use (the free F0 tier is small: about 500 pages a month, 4 MB per file).
-   Documents work without it.
+Files up to **10 MB**. Each file comes back in the format it was uploaded in.
 
-## 2. Backend
+| Kind | File types |
+| ---- | ---------- |
+| Documents | Word `.docx`, PDF `.pdf`, PowerPoint `.pptx`, Excel `.xlsx`, `.txt`, `.html`, `.md`, `.csv`, `.tsv` |
+| Pictures | `.jpg`, `.jpeg`, `.png`, `.bmp`, `.tif`, `.tiff`, `.webp` |
+| Scanned PDFs | PDFs whose pages are photos or scans, up to 50 such pages per file |
 
+Not supported: OpenDocument files (`.odt`, `.ods`, `.odp`). Save them as Word, Excel or PowerPoint first.
+
+## 2. How to use it
+
+1. Open the app in your browser (normally http://localhost:5173).
+2. **Translate** page: drag a file in, or click to choose one.
+3. Choose the language to translate **to**. The language it's **from** can be left on *Detect automatically*.
+4. Click **Translate**, wait, then click **Download**.
+   - If the app shows a note (for example "Some text was repaired" or "This file contained scanned pages"), check the result before sharing it.
+5. **History** page: download your earlier translations (original or translated) again, or delete them.
+   History is kept per browser. Another browser or computer has its own history.
+6. **Help** page: supported files and tips.
+7. **Send feedback** (bottom of the page): describe a problem or idea and, if you like, attach a screenshot of the page. It goes to the app's database for the team to read. Please don't include passwords, Aadhaar/PAN numbers, bank details or customer data.
+
+## 3. How it works
+
+### Word, PowerPoint, Excel and text files
+The file is sent to **Azure Translator (Document Translation)**, which translates it and keeps the layout, fonts, tables and pictures.
+
+### PDF files
+Azure can't translate a PDF directly in this mode, so the app does it in steps:
+
+1. **Clean up:** removes text that is hidden in the PDF (for example a copy of the text under a photo), which would otherwise show up in the result.
+2. **Repair Hindi/Devanagari text:** many brochures made with design tools store Hindi with a broken font map, so the text reads like "पॉलि6सी" instead of "पॉलिसी". The app fixes these. Lines that are completely unreadable (decorative titles) are re-read from the page picture with Document Intelligence.
+3. **Convert** the PDF to Word ([pdf2docx](https://github.com/ArtifexSoftware/pdf2docx)) and also fix mirrored pictures, which would otherwise come out upside down.
+4. **Translate** the Word file with Azure Translator.
+5. **Convert back to PDF** with Microsoft Word. If Word isn't installed, you get the translated Word file instead.
+
+### Pictures and scanned PDF pages
+1. **Document Intelligence** finds each line of text and where it is.
+2. **Azure Translator** translates the lines.
+3. The app covers each original line with its background colour and writes the translation in the same place, in a matching colour and sized to fit.
+
+Hindi, Marathi, Tamil, Arabic, Chinese and other scripts are drawn correctly. Bold or decorative fonts become plain text.
+
+A PDF that has both normal and scanned pages is split, each part is translated in the right way, and the parts are joined back in the original order.
+
+## 4. Installing and running it
+
+### What you need
+- **Windows** with **Microsoft Word** installed (Word is only needed to turn translated PDFs back into PDF).
+- **Python 3.11 or newer** and **Node.js 18 or newer**.
+- An **Azure subscription**.
+
+### Step 1: Create the Azure resources
+In the [Azure Portal](https://portal.azure.com):
+
+1. **Translator** (required)
+   - Create a *Translator* resource, region **Central India**, pricing tier **S1** (the free F0 tier can't translate documents).
+   - Open **Keys and Endpoint** and copy **Key 1**, the **Location/Region** (e.g. `centralindia`), and the **Document Translation** endpoint (`https://<resource-name>.cognitiveservices.azure.com`).
+2. **Document Intelligence** (needed for pictures, scanned PDFs and Hindi PDF repair; plain documents work without it)
+   - Create a *Document Intelligence* resource, region **Central India**, tier **S0** (the free F0 tier allows only about 500 pages a month and 4 MB per file).
+   - Copy its **Key** and **Endpoint**.
+
+### Step 2: Add your keys
+In the `backend` folder, copy `.env.example` to `.env` and fill it in:
+
+```ini
+AZURE_TRANSLATOR_KEY=<Translator Key 1>
+AZURE_TRANSLATOR_REGION=centralindia
+AZURE_TRANSLATOR_ENDPOINT=https://<translator-resource>.cognitiveservices.azure.com
+
+AZURE_DOCINTEL_KEY=<Document Intelligence key>
+AZURE_DOCINTEL_ENDPOINT=https://<docintel-resource>.cognitiveservices.azure.com
+```
+
+> **Keep `.env` private.** Never email it, commit it, or put real keys in `.env.example`. If a key is ever shared, regenerate it in the Azure Portal.
+
+Other optional settings (with defaults) are listed in `.env.example`: `MAX_FILE_SIZE_MB` (10), `FILE_RETENTION_DAYS` (30), `DATA_DIR`, `FRONTEND_ORIGIN`.
+
+### Step 3: Start the backend (server)
 ```bash
 cd backend
-copy .env.example .env        # then edit .env with your key, region and endpoint
 python -m venv venv
-venv\Scripts\activate         # macOS/Linux: source venv/bin/activate
+venv\Scripts\activate            # macOS/Linux: source venv/bin/activate
 pip install -r ../requirements.txt
 python run.py
 ```
+It runs at http://127.0.0.1:8000. Check http://127.0.0.1:8000/api/health: `azure_configured` and `document_intelligence_configured` should both be `true`.
 
-The API runs at http://127.0.0.1:8000. Docs are at http://127.0.0.1:8000/docs.
-
-| Method | Path              | Description                                              |
-| ------ | ----------------- | -------------------------------------------------------- |
-| GET    | `/api/health`     | Status and whether Azure is configured                   |
-| GET    | `/api/languages`  | Supported languages                                      |
-| POST   | `/api/translate`  | Form fields: `file`, `target_language`, `source_language` (optional) |
-
-## 3. Frontend
-
-In a second terminal:
-
+### Step 4: Start the frontend (website), in a second terminal
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
+Open **http://localhost:5173**.
 
-Open http://localhost:5173. Vite forwards `/api` requests to the backend.
+Next time, you only need `python run.py` (with the venv activated) and `npm run dev`.
 
-## Project structure
+## 5. Where data is stored
 
-```
-backend/app/
-  config/settings.py          .env loading
-  database/db.py              SQLite tables and connection
-  routes/                     API endpoints (translate, languages, history)
-  services/                   Azure calls, history, usage & cost, audit log, file storage
-  utils/file_validator.py     file type and size checks
-  models/schemas.py           response models
-frontend/src/
-  components/<Name>/          reusable pieces: <Name>.jsx + <Name>.css
-                              (Header, Sidebar, FileUploader, LanguageSelector, TranslateButton,
-                               ProgressStatus, DownloadResult, HistoryItem, Footer)
-  pages/<Name>/               sidebar pages: TranslatePage, HistoryPage, HelpPage
-  hooks/useTranslation.js     translate-flow state
-  hooks/useHistory.js         history state
-  services/api.js             backend calls
-  services/clientId.js        anonymous browser id sent with every request
-  utils/formatters.js         size, date and language-name helpers
-  assets/                     logo
-  styles/                     global styles and CSS variables
-```
+Everything is stored in one folder, created automatically on first start:
 
-## Database: history, usage & cost, audit log
+- `D:\translator-data\` if the computer has a D: drive,
+- otherwise `backend\data\`.
 
-A **SQLite** database (one file, no install) is created automatically on first start:
-`D:\translator-data\app.db` (or `backend/data/app.db` if there is no D: drive; change with `DATA_DIR`).
+To use a different folder, set `DATA_DIR` in `.env`.
 
-| Table | What it holds |
-| ----- | ------------- |
-| `translations` | Every attempt (success or failed): file name, type, size, languages, pages, characters, images, **estimated cost in ₹**, time taken, error, paths of the saved files |
-| `audit_log` | Translate, failed translate, download, delete, clear, exports: time, browser id, IP, details. **No document content.** Read-only (database triggers block edits and deletes) |
-| `feedback` | Messages sent with **Send feedback** (text, screen it was sent from, browser id, IP); the optional screenshot is saved in `D:\translator-data\files\feedback\`. View: `report_feedback` |
-| `settings` | Prices used for the cost estimate (Azure list prices, Central India, INR, excl. GST) |
+| Item | Location |
+| ---- | -------- |
+| Database (one file, SQLite) | `translator-data\app.db` |
+| Uploaded and translated files | `translator-data\files\<id>\` (deleted after 30 days; the record is kept) |
+| Feedback screenshots | `translator-data\files\feedback\` |
 
-- Original and translated files are saved in `D:\translator-data\files\<id>\` and deleted after
-  `FILE_RETENTION_DAYS` (default 30). The record and its usage numbers are kept.
-- **Usage, cost and the audit log are not in the UI or the API.** They are only in the database,
-  so only people who can open the `translator-data` folder can see them. Ready-made reports:
-  `report_usage_daily`, `report_usage_monthly`, `report_usage_by_language`,
-  `report_usage_by_file_type`, `report_translations`, `report_audit_log`, `report_feedback` (times in IST).
-- **No logins yet:** each browser sends a random id (`X-Client-Id`), so people see only their own
-  history (without cost figures).
-- Cost is an estimate: documents = characters × Document Translation price; images = 1 OCR call +
-  characters × Text Translation price.
-- Back up by copying the `translator-data` folder while the backend is stopped.
+### What the database holds
+
+| Table | Contents |
+| ----- | -------- |
+| `translations` | Every translation, successful or failed: file name, type, size, languages, pages, characters, pictures, **estimated cost in ₹**, time taken, error message |
+| `audit_log` | Who did what and when: translate, download, delete, feedback (browser id, IP address). No document content. Entries can't be edited or deleted |
+| `feedback` | Feedback messages: text, page it was sent from, browser id, time, screenshot file |
+| `settings` | Prices used for the cost estimate |
+
+**Usage, cost and the audit log are not shown in the app.** Only people who can open the `translator-data` folder can see them. Users see only their own history, without costs.
+
+### How to view it
+- **VS Code:** install the *SQLite Viewer* extension, then open `app.db`. The workspace file `Azure-translator.code-workspace` already shows the data folder next to the code.
+- **Any computer:** [DB Browser for SQLite](https://sqlitebrowser.org/) (free).
+
+Ready-made reports (times in Indian time):
+
+| Report | Shows |
+| ------ | ----- |
+| `report_translations` | Every translation, newest first |
+| `report_usage_daily` / `report_usage_monthly` | Count, pages, characters and cost per day / month (monthly also with 18% GST) |
+| `report_usage_by_language` / `report_usage_by_file_type` | Usage split by language or file type |
+| `report_audit_log` | The audit trail |
+| `report_feedback` | Feedback messages |
+
+**Backup:** stop the backend and copy the whole `translator-data` folder.
+
+## 6. Cost
+
+Azure charges for what is translated. The app has no other running costs. Approximate costs at Azure list prices (Central India, excluding 18% GST):
+
+| Item | Approx. cost |
+| ---- | ------------ |
+| 1 document page (~3,000 characters) | ₹4.29 |
+| 1 picture | ₹0.43 |
+| 1 scanned PDF page | ₹3.00 |
+| 1 page of Hindi PDF needing repair | ₹4.43 |
+
+Translator makes up about 98% of the bill. The full breakdown, with monthly scenarios you can edit, is in **`Azure_Translator_DocIntelligence_Costing.xlsx`**. The actual bill is in **Azure Portal → Cost Management**.
+
+## 7. Limits and known issues
+
+- **Machine translation:** check important documents (legal, policy, customer letters) before sending them.
+- **PDFs keep their look, but not perfectly:** text may be slightly bigger or smaller, long titles may crowd, and overlapping pictures (such as a logo built from layers) may shift.
+- **Pictures and scanned pages** are translated line by line, so a sentence split across lines may read less naturally. Fonts become plain.
+- **No logins yet.** Each browser gets a random id, so history belongs to the browser, not the person. Clearing browser data starts a new history.
+- **Windows + Word** are needed to get PDFs back as PDF.
+
+## 8. Troubleshooting
+
+| Problem | What to do |
+| ------- | ---------- |
+| "Azure is not configured" | Check the three `AZURE_TRANSLATOR_*` values in `backend\.env`, then restart the backend |
+| Pictures or scanned PDFs fail | Check `AZURE_DOCINTEL_KEY` and `AZURE_DOCINTEL_ENDPOINT` |
+| 401 / "access denied" from Azure | Wrong key or region; copy them again from **Keys and Endpoint** |
+| PDF comes back as a Word file | Microsoft Word isn't installed or couldn't start on the server |
+| "File too large" | Maximum is 10 MB (change `MAX_FILE_SIZE_MB`) and 50 scanned pages |
+| The website opens but nothing works | The backend isn't running: start it with `python run.py` |
+| New feedback doesn't appear in `app.db` | Refresh or reopen the viewer; it may show an old copy |
+
+---
+
+## 9. For developers
+
+**Stack:** Python + FastAPI (backend; keeps the Azure keys on the server) · React 18 + Vite 5 (frontend) · SQLite · PyMuPDF, pdf2docx, Pillow, NumPy · Microsoft Word via `pywin32`.
+
+During development, Vite forwards `/api` requests to the backend at 127.0.0.1:8000. Interactive API docs: http://127.0.0.1:8000/docs.
+
+### API
 
 | Method | Path | Description |
 | ------ | ---- | ----------- |
-| GET    | `/api/history` | This browser's history |
-| GET    | `/api/history/{id}/download?file=translated\|original` | Download again |
-| DELETE | `/api/history/{id}`, `/api/history` | Remove one / all (usage is kept) |
+| GET | `/api/health` | Status, and whether Azure, Document Intelligence and the database are ready |
+| GET | `/api/languages` | Supported languages |
+| POST | `/api/translate` | Form fields `file`, `target_language`, `source_language` (optional). Returns the translated file; headers `X-Translation-Id`, `X-Translation-Notice` |
+| GET | `/api/history` | This browser's history |
+| GET | `/api/history/{id}/download?file=translated\|original` | Download again |
+| DELETE | `/api/history/{id}` · `/api/history` | Remove one / all (usage records are kept) |
+| POST | `/api/feedback` | Form fields `message`, `page` (optional), `screenshot` (optional PNG/JPEG, ≤ 5 MB) |
+
+Every request carries an `X-Client-Id` header (a random id kept in the browser's localStorage), which is used for history.
+
+### Project structure
+
+```
+requirements.txt                 Python packages
+backend/
+  run.py                         starts the server
+  .env.example                   settings template (copy to .env)
+  app/
+    main.py                      app start-up, routes, cleanup of old files
+    config/settings.py           reads .env
+    database/db.py               SQLite tables, report views, prices
+    routes/                      API endpoints: translate, languages, history, feedback
+    services/
+      azure_translator.py        Document Translation
+      azure_text_translator.py   Text Translation (for pictures)
+      azure_docintel_ocr.py      Document Intelligence (OCR)
+      ocr.py                     OCR entry point
+      pdf_converter.py           PDF checks, hidden-text removal, PDF → Word, split/join
+      pdf_text_fix.py            re-reads unreadable Hindi PDF lines with OCR
+      text_repair.py             applies Devanagari repairs inside Word/PowerPoint files
+      docx_to_pdf.py             Word → PDF with Microsoft Word
+      image_translator.py        translates pictures
+      scanned_pdf.py             translates scanned PDF pages
+      history_service.py         history records
+      usage_service.py           cost estimate
+      audit_service.py           audit log
+      feedback_service.py        feedback storage
+      file_store.py              saved files
+    utils/                       file checks, Devanagari repair rules, page/character counts,
+                                 pdf2docx fixes, browser id, locks
+frontend/src/
+  App.jsx                        layout and page switching
+  components/<Name>/             Header, Sidebar, MenuToggle, FileUploader, LanguageSelector,
+                                 TranslateButton, ProgressStatus, DownloadResult, HistoryItem,
+                                 Footer, FeedbackDialog (each: <Name>.jsx + <Name>.css)
+  pages/                         TranslatePage, HistoryPage, HelpPage
+  hooks/                         useTranslation (translate flow), useHistory
+  services/api.js                calls to the backend
+  services/clientId.js           browser id
+  utils/formatters.js            size, date and language-name helpers
+  assets/, styles/               logo, global styles
+```
+
+### Cost calculation (`usage_service.py`)
+- Documents: characters × Document Translation price.
+- Pictures and scanned pages: OCR calls × Read price + characters × Text Translation price.
+- Hindi PDF repair: extra OCR calls × Read price.
+
+Prices live in the database's `settings` table. If you edit them there, your edits are kept when the app restarts.
