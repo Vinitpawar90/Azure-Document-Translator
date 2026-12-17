@@ -10,19 +10,19 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
 from app.services import audit_service, history_service
-from app.services import docx_to_pdf as word_pdf
 from app.services.azure_translator import translate_document
 from app.services.errors import ServiceError
 from app.services.history_service import TranslationRecord
 from app.services.image_translator import translate_image
 from app.services import scanned_pdf
-from app.services.pdf_converter import extract_pages, join_pdfs, pdf_to_docx, prepare_pdf, scanned_pages
+from app.services.pdf_converter import extract_pages, join_pdfs, prepare_pdf, scanned_pages
+from app.services.pdf_inplace import translate_pdf_in_place
 from app.services.pdf_text_fix import find_unreadable_text
 from app.services.text_repair import repair_office_file
 from app.services.usage_service import estimate_cost
 from app.utils.client import client_id_from
 from app.utils.document_stats import count_characters, count_pages
-from app.utils.file_validator import DOCX_MIME, PDF_EXTENSION, is_image, validate_file
+from app.utils.file_validator import PDF_EXTENSION, is_image, validate_file
 
 router = APIRouter(tags=["translate"])
 logger = logging.getLogger("uvicorn.error")
@@ -41,6 +41,10 @@ DAMAGED_NOTICE = (
 SCANNED_NOTICE = (
     "This PDF is scanned: its text was read from the page images (OCR) and the translation was "
     "drawn onto them, so please check it, especially names and numbers."
+)
+CRAMPED_NOTICE = (
+    "Some translated passages were much longer than the original and were set in a smaller "
+    "font to fit their space, so please check the layout."
 )
 MIXED_NOTICE = (
     "Some pages of this PDF are scanned: their text was read from the page images (OCR) and the "
@@ -61,6 +65,7 @@ class Outcome:
     ocr_calls: int = 0          # Document Intelligence calls (images, scanned or unreadable PDF pages)
     text_characters: int = 0    # part of `characters` sent to Text Translation (images, scanned pages)
     scanned_pages: int = 0      # PDF pages translated as pictures
+    cramped: int = 0            # PDF passages set much smaller than the original to fit
 
     def notices(self) -> str:
         found = []
@@ -70,6 +75,8 @@ class Outcome:
             found.append(DAMAGED_NOTICE)
         elif self.repaired:
             found.append(REPAIRED_NOTICE)
+        if self.cramped:
+            found.append(CRAMPED_NOTICE)
         return " ".join(found)
 
 
@@ -110,6 +117,7 @@ async def translate(
     output_name = f"{Path(original_name).stem}_{target_language}{outcome.extension}"
     record.output_name, record.output_type, record.output_mime = output_name, outcome.extension, outcome.mime_type
     record.characters, record.pages, record.images = outcome.characters, outcome.pages, outcome.images
+    record.scanned_pages = outcome.scanned_pages
     record.cost_inr = estimate_cost(
         document_characters=outcome.characters - outcome.text_characters,
         text_characters=outcome.text_characters,
@@ -134,7 +142,7 @@ def content_disposition(filename: str) -> str:
 async def _run(content: bytes, stem: str, ext: str, mime_type: str,
                target_language: str, source: Optional[str]) -> Outcome:
     if ext == PDF_EXTENSION:
-        return await _translate_pdf(content, stem, target_language, source)
+        return await _translate_pdf(content, target_language, source)
 
     if is_image(ext):
         translated, characters = await run_in_threadpool(translate_image, content, ext, target_language, source)
@@ -152,8 +160,8 @@ async def _run(content: bytes, stem: str, ext: str, mime_type: str,
                    repaired=repair.repaired, still_damaged=repair.still_damaged)
 
 
-async def _translate_pdf(content: bytes, stem: str, target_language: str, source: Optional[str]) -> Outcome:
-    """Normal PDFs go PDF -> Word -> translate -> PDF. Scanned pages (pictures with no text)
+async def _translate_pdf(content: bytes, target_language: str, source: Optional[str]) -> Outcome:
+    """Normal PDFs have their text translated in place. Scanned pages (pictures with no text)
     are translated like images. A PDF with both is split into runs of each kind, each run
     translated its own way, and the results joined back in order."""
     prepared = await run_in_threadpool(prepare_pdf, content)
@@ -161,11 +169,10 @@ async def _translate_pdf(content: bytes, stem: str, target_language: str, source
     total = await run_in_threadpool(count_pages, content, PDF_EXTENSION, 0)
 
     if not scanned:
-        return await _translate_text_pdf(prepared, stem, target_language, source, total)
+        return await _translate_text_pdf(prepared, target_language, source, total)
 
     scanned_pdf.check_can_translate(len(scanned))
-    if len(scanned) == total or not word_pdf.is_available():
-        # all scanned, or no Word to rebuild text runs as PDF: translate every page as a picture
+    if len(scanned) == total:
         return await _translate_scanned(prepared, target_language, source, total)
 
     parts = []
@@ -175,9 +182,7 @@ async def _translate_pdf(content: bytes, stem: str, target_language: str, source
         if is_scanned:
             result = await _translate_scanned(part, target_language, source, len(pages))
         else:
-            result = await _translate_text_pdf(part, stem, target_language, source, len(pages))
-            if result.extension != PDF_EXTENSION:  # Word could not make the PDF: picture route for all
-                return await _translate_scanned(prepared, target_language, source, total)
+            result = await _translate_text_pdf(part, target_language, source, len(pages))
         parts.append(result.content)
         totals.characters += result.characters
         totals.text_characters += result.text_characters
@@ -185,6 +190,7 @@ async def _translate_pdf(content: bytes, stem: str, target_language: str, source
         totals.scanned_pages += result.scanned_pages
         totals.repaired = totals.repaired or result.repaired
         totals.still_damaged = totals.still_damaged or result.still_damaged
+        totals.cramped += result.cramped
 
     totals.content = await run_in_threadpool(join_pdfs, parts)
     return totals
@@ -196,30 +202,14 @@ async def _translate_scanned(pdf: bytes, target_language: str, source: Optional[
                    text_characters=result.characters, ocr_calls=result.ocr_calls, scanned_pages=pages)
 
 
-async def _translate_text_pdf(prepared: bytes, stem: str, target_language: str, source: Optional[str],
+async def _translate_text_pdf(prepared: bytes, target_language: str, source: Optional[str],
                               pages: int) -> Outcome:
-    """PDF -> Word (Azure does not accept PDF) -> translate -> back to PDF.
-
-    Falls back to the translated Word file if Word is not available to make the PDF.
-    """
+    """Translate the text where it stands on each page, so pictures, shapes and lines stay put."""
     replacements, ocr_calls = await run_in_threadpool(find_unreadable_text, prepared)
-    docx_bytes = await run_in_threadpool(pdf_to_docx, prepared)
-    repair = await run_in_threadpool(repair_office_file, docx_bytes, ".docx", replacements)
-    docx_bytes = repair.content
-    flags = {"repaired": repair.repaired, "still_damaged": repair.still_damaged, "ocr_calls": ocr_calls}
-    characters = count_characters(docx_bytes, ".docx")  # what Azure is billed for
-    translated_docx = await run_in_threadpool(
-        translate_document, docx_bytes, f"{stem}.docx", DOCX_MIME, target_language, source
-    )
-
-    if word_pdf.is_available():
-        try:
-            pdf_bytes = await run_in_threadpool(word_pdf.docx_to_pdf, translated_docx)
-            return Outcome(pdf_bytes, PDF_EXTENSION, "application/pdf", characters, pages, **flags)
-        except ServiceError as exc:
-            logger.warning("Returning DOCX instead of PDF: %s", exc.message)
-
-    return Outcome(translated_docx, ".docx", DOCX_MIME, characters, pages, **flags)
+    result = await run_in_threadpool(translate_pdf_in_place, prepared, target_language, source, replacements)
+    return Outcome(result.content, PDF_EXTENSION, "application/pdf", result.characters, pages,
+                   text_characters=result.characters, ocr_calls=ocr_calls,
+                   repaired=result.repaired, still_damaged=result.still_damaged, cramped=result.cramped)
 
 
 def _runs(total: int, scanned: set):

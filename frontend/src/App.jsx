@@ -6,6 +6,7 @@ import FeedbackDialog from './components/FeedbackDialog/FeedbackDialog.jsx';
 import TranslatePage from './pages/TranslatePage/TranslatePage.jsx';
 import HistoryPage from './pages/HistoryPage/HistoryPage.jsx';
 import HelpPage from './pages/HelpPage/HelpPage.jsx';
+import UsagePage from './pages/UsagePage/UsagePage.jsx';
 import useTranslation from './hooks/useTranslation.js';
 import useHistory from './hooks/useHistory.js';
 import useMediaQuery from './hooks/useMediaQuery.js';
@@ -61,7 +62,12 @@ function App() {
 
   return (
     <div className="app">
-      <Header menuOpen={sidebarOpen} onMenuToggle={toggleSidebar} />
+      <Header
+        menuOpen={sidebarOpen}
+        onMenuToggle={toggleSidebar}
+        onHelp={() => navigate('help')}
+        helpActive={activeView === 'help'}
+      />
 
       <div className="app__body">
         <Sidebar
@@ -71,7 +77,7 @@ function App() {
           activeView={activeView}
           onNavigate={navigate}
           onNewTranslation={startNewTranslation}
-          historyCount={history.total}
+          historyCount={history.allTotal}
         />
 
         <div className="app__content">
@@ -84,6 +90,7 @@ function App() {
                 onNewTranslation={startNewTranslation}
               />
             )}
+            {activeView === 'usage' && <UsagePage languages={translation.languages} />}
             {activeView === 'help' && <HelpPage />}
           </main>
 

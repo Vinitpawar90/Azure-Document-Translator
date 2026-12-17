@@ -43,7 +43,7 @@ Not supported: OpenDocument files (`.odt`, `.ods`, `.odp`). Save them as Word, E
 2. **Translate** page: drag a file in, or click to choose one.
 3. Choose the language to translate **to**. The language it's **from** can be left on *Detect automatically*.
 4. Click **Translate**, wait, then click **Download**.
-   - If the app shows a note (for example "Some text was repaired" or "This file contained scanned pages"), check the result before sharing it.
+   - If the app shows a note (for example "Some text was repaired", "This file contained scanned pages" or "Some translated passages were set in a smaller font"), check the result before sharing it.
 5. **History** page: download your earlier translations (original or translated) again, or delete them.
    History is kept per browser. Another browser or computer has its own history.
 6. **Help** page: supported files and tips.
@@ -55,13 +55,19 @@ Not supported: OpenDocument files (`.odt`, `.ods`, `.odp`). Save them as Word, E
 The file is sent to **Azure Translator (Document Translation)**, which translates it and keeps the layout, fonts, tables and pictures.
 
 ### PDF files
-Azure can't translate a PDF directly in this mode, so the app does it in steps:
+The text is translated **where it stands on the page**, so pictures, shapes, lines and backgrounds stay exactly as they were:
 
 1. **Clean up:** removes text that is hidden in the PDF (for example a copy of the text under a photo), which would otherwise show up in the result.
-2. **Repair Hindi/Devanagari text:** many brochures made with design tools store Hindi with a broken font map, so the text reads like "पॉलि6सी" instead of "पॉलिसी". The app fixes these. Lines that are completely unreadable (decorative titles) are re-read from the page picture with Document Intelligence.
-3. **Convert** the PDF to Word ([pdf2docx](https://github.com/ArtifexSoftware/pdf2docx)) and also fix mirrored pictures, which would otherwise come out upside down.
-4. **Translate** the Word file with Azure Translator.
-5. **Convert back to PDF** with Microsoft Word. If Word isn't installed, you get the translated Word file instead.
+2. **Read the paragraphs:** each paragraph, heading, bullet point and label is read with its position, size, colour, weight, alignment and indent. In tables with drawn borders, each cell is read on its own, so rows are never merged. On title pages, a sentence broken over several centred lines is translated as one sentence and stays centred. Rows typed with tabs or spaces (a name, then its roll number) stay one row each.
+3. **Repair Hindi/Devanagari text:** many brochures made with design tools store Hindi with a broken font map, so the text reads like "पॉलि6सी" instead of "पॉलिसी". The app fixes these. Lines that are completely unreadable (decorative titles) are re-read from the page picture with Document Intelligence.
+4. **Translate** the paragraphs with Azure Translator.
+5. **Replace the text:** only the original text is removed (the page is then checked again, and anything of it left behind is removed too), and each translation is written into the same box. A one-line heading or label may use empty space beside it; a longer translation may use empty space just below its paragraph (in a table: the rest of its cell). No translation is ever allowed to run into another one. If it still doesn't fit, its font is made smaller, and if it had to be made much smaller the app shows a note.
+
+### Names that must not be translated
+Brand and product names listed in **`backend/glossary.txt`** (one per line) are kept exactly as written, in every kind of file. Without it, Translator may turn a name into ordinary words (for example "Bajaj Life" into "बाज लाइफ"). Restart the backend after editing the file.
+
+### Logos and taglines that must stay exactly as they are
+Lines listed in **`backend/keep_as_is.txt`** (one per line) are left completely untouched in PDFs, pictures and scanned pages: not translated, not removed and not redrawn, so a logo keeps its own lettering and colours. It already lists the Bajaj Life logo (`BAJAJ`, `LIFE`, `BAJAJ LIFE`, `LIFE GOALS. DONE.`). A line is kept only when it reads exactly like an entry; spaces and punctuation are ignored, but upper and lower case count, so an ordinary heading "Life" is still translated. Restart the backend after editing the file.
 
 ### Pictures and scanned PDF pages
 1. **Document Intelligence** finds each line of text and where it is.
@@ -75,7 +81,7 @@ A PDF that has both normal and scanned pages is split, each part is translated i
 ## 4. Installing and running it
 
 ### What you need
-- **Windows** with **Microsoft Word** installed (Word is only needed to turn translated PDFs back into PDF).
+- Windows, macOS or Linux (Microsoft Word is not needed).
 - **Python 3.11 or newer** and **Node.js 18 or newer**.
 - An **Azure subscription**.
 
@@ -183,10 +189,9 @@ Translator makes up about 98% of the bill. The full breakdown, with monthly scen
 ## 7. Limits and known issues
 
 - **Machine translation:** check important documents (legal, policy, customer letters) before sending them.
-- **PDFs keep their look, but not perfectly:** text may be slightly bigger or smaller, long titles may crowd, and overlapping pictures (such as a logo built from layers) may shift.
+- **PDFs keep their layout, but the font changes:** the translation is written in a standard font (Noto for Indian scripts), and a translation much longer than the original gets a smaller font. Text drawn inside pictures (not real text) is not translated on normal PDF pages.
 - **Pictures and scanned pages** are translated line by line, so a sentence split across lines may read less naturally. Fonts become plain.
 - **No logins yet.** Each browser gets a random id, so history belongs to the browser, not the person. Clearing browser data starts a new history.
-- **Windows + Word** are needed to get PDFs back as PDF.
 
 ## 8. Troubleshooting
 
@@ -195,7 +200,7 @@ Translator makes up about 98% of the bill. The full breakdown, with monthly scen
 | "Azure is not configured" | Check the three `AZURE_TRANSLATOR_*` values in `backend\.env`, then restart the backend |
 | Pictures or scanned PDFs fail | Check `AZURE_DOCINTEL_KEY` and `AZURE_DOCINTEL_ENDPOINT` |
 | 401 / "access denied" from Azure | Wrong key or region; copy them again from **Keys and Endpoint** |
-| PDF comes back as a Word file | Microsoft Word isn't installed or couldn't start on the server |
+| A brand name is translated | Add it to `backend\glossary.txt` and restart the backend |
 | "File too large" | Maximum is 10 MB (change `MAX_FILE_SIZE_MB`) and 50 scanned pages |
 | The website opens but nothing works | The backend isn't running: start it with `python run.py` |
 | New feedback doesn't appear in `app.db` | Refresh or reopen the viewer; it may show an old copy |
@@ -204,7 +209,7 @@ Translator makes up about 98% of the bill. The full breakdown, with monthly scen
 
 ## 9. For developers
 
-**Stack:** Python + FastAPI (backend; keeps the Azure keys on the server) · React 18 + Vite 5 (frontend) · SQLite · PyMuPDF, pdf2docx, Pillow, NumPy · Microsoft Word via `pywin32`.
+**Stack:** Python + FastAPI (backend; keeps the Azure keys on the server) · React 18 + Vite 5 (frontend) · SQLite · PyMuPDF, Pillow, NumPy.
 
 During development, Vite forwards `/api` requests to the backend at 127.0.0.1:8000. Interactive API docs: http://127.0.0.1:8000/docs.
 
@@ -228,6 +233,8 @@ Every request carries an `X-Client-Id` header (a random id kept in the browser's
 requirements.txt                 Python packages
 backend/
   run.py                         starts the server
+  glossary.txt                   names that must not be translated
+  keep_as_is.txt                 logos and taglines left exactly as they are
   .env.example                   settings template (copy to .env)
   app/
     main.py                      app start-up, routes, cleanup of old files
@@ -236,13 +243,15 @@ backend/
     routes/                      API endpoints: translate, languages, history, feedback
     services/
       azure_translator.py        Document Translation
-      azure_text_translator.py   Text Translation (for pictures)
+      azure_text_translator.py   Text Translation (PDF text, pictures, scanned pages)
+      glossary.py                names kept untranslated (from backend/glossary.txt)
+      keep_as_is.py              logos and taglines left untouched (from backend/keep_as_is.txt)
       azure_docintel_ocr.py      Document Intelligence (OCR)
       ocr.py                     OCR entry point
-      pdf_converter.py           PDF checks, hidden-text removal, PDF → Word, split/join
+      pdf_converter.py           PDF checks, hidden-text removal, scanned pages, split/join
+      pdf_inplace.py             translates PDF text in place, keeping the layout
       pdf_text_fix.py            re-reads unreadable Hindi PDF lines with OCR
       text_repair.py             applies Devanagari repairs inside Word/PowerPoint files
-      docx_to_pdf.py             Word → PDF with Microsoft Word
       image_translator.py        translates pictures
       scanned_pdf.py             translates scanned PDF pages
       history_service.py         history records
@@ -251,7 +260,7 @@ backend/
       feedback_service.py        feedback storage
       file_store.py              saved files
     utils/                       file checks, Devanagari repair rules, page/character counts,
-                                 pdf2docx fixes, browser id, locks
+                                 browser id, locks
 frontend/src/
   App.jsx                        layout and page switching
   components/<Name>/             Header, Sidebar, MenuToggle, FileUploader, LanguageSelector,
@@ -264,6 +273,18 @@ frontend/src/
   utils/formatters.js            size, date and language-name helpers
   assets/, styles/               logo, global styles
 ```
+
+### Tests
+
+Layout tests for the PDF and picture translators (tables, lines stored in pieces, headings between rules, centred title pages, crowded pages, borders in pictures). They build their own test files and never call Azure:
+
+```bash
+cd backend
+pip install pytest
+python -m pytest tests
+```
+
+Run them after any change to `pdf_inplace.py` or `image_translator.py`. When a document comes out wrong, add a test that rebuilds its layout, so the fix stays fixed.
 
 ### Cost calculation (`usage_service.py`)
 - Documents: characters × Document Translation price.

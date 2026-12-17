@@ -4,8 +4,7 @@ Some decorative fonts store Hindi letter combinations as unrelated symbols
 ("Ìले·सी" for "फ्लेक्सी", "Ëलस" for "प्लस"). Unlike the doubled-sign damage handled by
 devanagari_repair, that cannot be fixed with rules. Here each such line is read from the
 rendered page by Azure AI Document Intelligence (OCR). The result is a list of (stored text, correct text)
-pairs; the text is swapped in the Word file made from the PDF (text_repair), because
-Hindi written back into a PDF would be stored with the same kind of broken font map.
+pairs, swapped in for the broken lines before translation (pdf_inplace).
 
 One OCR call per page that needs it. If OCR is not configured or fails, nothing
 is replaced and the rest of the pipeline works as before.

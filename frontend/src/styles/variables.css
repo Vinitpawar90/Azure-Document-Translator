@@ -1,10 +1,10 @@
 :root {
   /* Colors */
-  --color-primary: #0078d4;
+  --color-primary: #1097ff;
   --color-primary-hover: #106ebe;
   --color-primary-soft: #e8f3fc;
-  --color-bg: #f4f6f9;
-  --color-surface: #ffffff;
+  --color-bg: #f1f7ffdb;
+  --color-surface: #eff9ff;
   --color-border: #dde2e8;
   --color-text: #1f2933;
   --color-text-muted: #616e7c;

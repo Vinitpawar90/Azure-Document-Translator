@@ -178,7 +178,7 @@
 .feedback-dialog__send {
   border: none;
   background: var(--color-primary);
-  color: #fff;
+  color: #a7c0e1;
 }
 
 .feedback-dialog__send:hover:not(:disabled) {

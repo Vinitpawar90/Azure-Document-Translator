@@ -7,6 +7,7 @@ from typing import List, Optional
 import requests
 
 from app.config.settings import settings
+from app.services import glossary
 from app.services.errors import ServiceError, azure_error_message, map_status, require_settings
 
 # Azure limits per request: 1000 array elements and 50,000 characters in total
@@ -39,6 +40,11 @@ def _batches(texts: List[str]):
 
 def _translate_batch(texts: List[str], target_language: str, source_language: Optional[str]) -> List[str]:
     params = {"api-version": "3.0", "to": target_language}
+    # Names in glossary.txt are protected with HTML markup, so send HTML when any is present
+    as_html = any(glossary.has_terms(text) for text in texts)
+    if as_html:
+        params["textType"] = "html"
+        texts = [glossary.protect(text) for text in texts]
     if source_language:
         params["from"] = source_language
 
@@ -65,4 +71,5 @@ def _translate_batch(texts: List[str], target_language: str, source_language: Op
             status_code=map_status(response.status_code),
         )
 
-    return [item["translations"][0]["text"] for item in response.json()]
+    results = [item["translations"][0]["text"] for item in response.json()]
+    return [glossary.restore(text) for text in results] if as_html else results

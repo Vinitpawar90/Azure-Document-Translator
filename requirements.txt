@@ -3,10 +3,7 @@ uvicorn[standard]>=0.32
 requests>=2.32
 python-dotenv>=1.0
 python-multipart>=0.0.18
-pdf2docx>=0.5.8
-# Turns translated PDFs back into PDF using Microsoft Word (Windows only)
-pywin32>=306; sys_platform == "win32"
-# Image translation: reading/saving images and drawing the translated text
+# PDFs and pictures: reading text, drawing the translation (PyMuPDF), images (Pillow)
 Pillow>=10.4
 numpy>=1.26
 PyMuPDF>=1.24

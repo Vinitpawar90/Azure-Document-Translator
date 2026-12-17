@@ -77,7 +77,8 @@ export async function translateDocument(file, targetLanguage, sourceLanguage) {
 
 // ---------- history (this browser's) ----------
 
-export const fetchHistory = (limit = 50, offset = 0) => getJson(`/history${query({ limit, offset })}`);
+// params: limit, offset, search, days, language, status (done | failed | expired)
+export const fetchHistory = (params = {}) => getJson(`/history${query(params)}`);
 
 export const downloadHistoryFile = (id, file = 'translated') =>
   getFile(`/history/${encodeURIComponent(id)}/download${query({ file })}`, 'translated');
@@ -99,3 +100,9 @@ export async function sendFeedback(message, page, screenshotBlob) {
   }
   return (await request('/feedback', { method: 'POST', body: form })).json();
 }
+
+// ---------- usage (this browser's) ----------
+
+// month: YYYY-MM (default: this month). tz_offset makes days and months follow the user's clock.
+export const fetchUsage = (month) =>
+  getJson(`/usage${query({ month, tz_offset: -new Date().getTimezoneOffset() })}`);

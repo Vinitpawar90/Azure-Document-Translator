@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config.settings import settings
 from app.database.db import init_db
 from app.models.schemas import HealthResponse
-from app.routes import feedback_routes, history_routes, language_routes, translate_routes
+from app.routes import feedback_routes, history_routes, language_routes, translate_routes, usage_routes
 from app.services import ocr
 from app.services.history_service import delete_expired_files
 
@@ -64,6 +64,7 @@ app.include_router(translate_routes.router, prefix="/api")
 app.include_router(language_routes.router, prefix="/api")
 app.include_router(history_routes.router, prefix="/api")
 app.include_router(feedback_routes.router, prefix="/api")
+app.include_router(usage_routes.router, prefix="/api")
 
 
 @app.get("/api/health", response_model=HealthResponse)

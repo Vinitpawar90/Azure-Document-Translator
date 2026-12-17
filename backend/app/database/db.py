@@ -17,7 +17,7 @@ from typing import Iterator
 
 from app.config.settings import settings
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS translations (
@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS translations (
     source_language  TEXT,                -- NULL = detected automatically
     target_language  TEXT NOT NULL,
     pages            INTEGER,
+    scanned_pages    INTEGER,             -- PDF pages read with OCR (NULL = not recorded)
     characters       INTEGER NOT NULL DEFAULT 0,
     images           INTEGER NOT NULL DEFAULT 0,
     cost_inr         REAL NOT NULL DEFAULT 0,
@@ -198,6 +199,7 @@ def init_db() -> None:
     with get_connection() as conn:
         conn.execute("PRAGMA journal_mode = WAL")  # readers don't block the writer
         conn.executescript(SCHEMA)
+        _add_missing_columns(conn)
         conn.executescript(REPORT_VIEWS)
         now = utc_now()
         conn.executemany(
@@ -206,3 +208,17 @@ def init_db() -> None:
             [(key, value, description, now) for key, (value, description) in DEFAULT_PRICES.items()],
         )
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+
+# Columns added after the first release: (table, column, definition)
+_ADDED_COLUMNS = [
+    ("translations", "scanned_pages", "INTEGER"),
+]
+
+
+def _add_missing_columns(conn: sqlite3.Connection) -> None:
+    """Bring a database made by an older version up to date."""
+    for table, column, definition in _ADDED_COLUMNS:
+        existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")

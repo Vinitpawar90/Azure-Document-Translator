@@ -1,5 +1,5 @@
 """History of the calling browser (scoped by its X-Client-Id)."""
-from typing import Literal
+from typing import Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
@@ -15,8 +15,19 @@ router = APIRouter(prefix="/history", tags=["history"])
 
 
 @router.get("")
-def list_history(request: Request, limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)):
-    result = history_service.list_for_client(client_id_from(request), limit, offset)
+def list_history(
+    request: Request,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    search: str = Query("", max_length=200),
+    days: Optional[int] = Query(None, ge=1, le=3650),
+    language: str = Query("", max_length=20),
+    status: Literal["", "done", "failed", "expired"] = "",
+):
+    result = history_service.list_for_client(
+        client_id_from(request), limit, offset,
+        search=search.strip(), days=days, language=language, status=status,
+    )
     return {**result, "retention_days": settings.FILE_RETENTION_DAYS}
 
 

@@ -1,63 +1,29 @@
-"""Converts a PDF into a Word document so Azure Document Translation can translate it.
+"""PDF helpers for translation: checks, removal of invisible text, finding scanned pages,
+and splitting/joining runs of pages.
 
-Azure's synchronous Document Translation rejects PDF files ("The format parameter is
-not valid"), but accepts DOCX. pdf2docx rebuilds the PDF's text, tables and images as a
-Word document, keeping most of the layout. Scanned pages (pictures with no text) have
-nothing for this route to translate; they are found with scanned_pages() and handled by
-scanned_pdf instead.
+Text pages are translated in place (pdf_inplace); scanned pages (pictures with no text)
+are found with scanned_pages() and handled by scanned_pdf.
 """
-import io
 import logging
 from typing import List, Sequence
 
 import numpy as np
 import pymupdf
-from pdf2docx import Converter
 
 from app.services.errors import ServiceError
-from app.utils import pdf2docx_fixes
 from app.utils.locks import MUPDF_LOCK
 
-pdf2docx_fixes.apply()  # mirrored pictures would otherwise come out upside down
-
-# pdf2docx logs every page it parses; keep the backend console quiet
-logging.getLogger("pdf2docx").setLevel(logging.WARNING)
 logger = logging.getLogger("uvicorn.error")
 
 
 def prepare_pdf(pdf_bytes: bytes) -> bytes:
-    """Check the PDF can be opened and remove invisible text. Call before pdf_to_docx.
+    """Check the PDF can be opened and remove invisible text. Call before translating.
 
     Removing invisible text also strips the hidden OCR layer of "searchable" scans, so
     their pages then count as scanned (and are translated as pictures)."""
     with MUPDF_LOCK:
         _check_pdf(pdf_bytes)
         return _remove_hidden_text(pdf_bytes)
-
-
-def pdf_to_docx(pdf_bytes: bytes) -> bytes:
-    """Return the bytes of a .docx file made from the (prepared) PDF."""
-    with MUPDF_LOCK:  # pdf2docx and the checks below both use PyMuPDF
-        return _convert(pdf_bytes)
-
-
-def _convert(pdf_bytes: bytes) -> bytes:
-    _check_pdf(pdf_bytes)
-
-    output = io.BytesIO()
-    converter = None
-    try:
-        converter = Converter(stream=pdf_bytes)
-        converter.convert(output)
-    except ServiceError:
-        raise
-    except Exception as exc:  # pdf2docx raises many error types for unusual PDFs
-        raise ServiceError(f"This PDF could not be converted for translation: {exc}", status_code=422) from exc
-    finally:
-        if converter is not None:
-            converter.close()
-
-    return output.getvalue()
 
 
 def _check_pdf(pdf_bytes: bytes) -> None:
@@ -94,7 +60,7 @@ def join_pdfs(parts: Sequence[bytes]) -> bytes:
         for part in parts:
             with pymupdf.open(stream=part, filetype="pdf") as doc:
                 joined.insert_pdf(doc)
-        return joined.tobytes(garbage=3, deflate=True)
+        return joined.tobytes(garbage=4, deflate=True)  # 4: merge fonts the parts share
 
 
 # ---------- invisible text ----------
@@ -109,8 +75,7 @@ _NOISE = 8
 def _remove_hidden_text(pdf_bytes: bytes) -> bytes:
     """Remove text that readers cannot see (e.g. a copy of the text kept under a photo).
 
-    The Word conversion would bring such text to the front, so it would appear in the
-    translation, often on top of a picture. A piece of text counts as invisible when the
+    Translated, such text would be written visibly on the page, often on top of a picture. A piece of text counts as invisible when the
     rendered page looks exactly the same without it.
     Returns the PDF unchanged when nothing is invisible (or anything goes wrong).
     """

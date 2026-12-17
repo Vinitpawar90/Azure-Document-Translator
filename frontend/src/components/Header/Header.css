@@ -12,8 +12,72 @@
 
 .header__logo {
   display: block;
-  height: 64px;
+  height: 50px;
   width: auto;
+}
+
+.header__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-left: auto;
+}
+
+.header__icon-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+  transition: background var(--transition);
+}
+
+.header__icon-btn:hover {
+  background: #f0f2f5;
+}
+
+.header__icon-btn--active {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.header__icon-btn:active {
+  background: #e3e6ea;
+}
+
+.header__icon-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.header__icon {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.header__icon-dot {
+  fill: currentColor;
+}
+
+.header__badge {
+  position: absolute;
+  top: 8px;
+  right: 9px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #f5a623;
+  box-shadow: 0 0 0 2px var(--color-surface);
 }
 
 @media (max-width: 600px) {

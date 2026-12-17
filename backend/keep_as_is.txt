@@ -1,0 +1,17 @@
+# Text to leave exactly as it is: not translated, not removed, not redrawn.
+# Use it for logos and taglines, so they keep their own lettering and colours.
+#
+# One entry per line. A line of text in a PDF or picture is kept when it reads exactly
+# like an entry; spaces and punctuation are ignored, so "LIFE GOALS.DONE" matches
+# "LIFE GOALS. DONE.". Upper and lower case count: logo lettering is usually in capitals,
+# so "LIFE" here keeps the logo's LIFE but still translates an ordinary heading "Life".
+#
+# Applies to PDFs, pictures and scanned pages. (Word, PowerPoint and Excel files are
+# translated by Azure as a whole; names that must not be translated go in glossary.txt.)
+# Restart the backend after editing this file.
+
+# Bajaj Life logo
+BAJAJ
+LIFE
+BAJAJ LIFE
+LIFE GOALS. DONE.

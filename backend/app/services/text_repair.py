@@ -1,6 +1,6 @@
 """Repairs damaged Devanagari text inside Word / PowerPoint files before translation.
 
-Used for PDFs (after conversion to Word) and for uploaded DOCX/PPTX. Two kinds of fix:
+Used for uploaded DOCX/PPTX (PDFs are repaired in pdf_inplace). Two kinds of fix:
 - replacements: lines OCR read correctly (pdf_text_fix), swapped in for the broken text;
 - rules (devanagari_repair): doubled signs and stray symbols removed.
 Files with neither are returned unchanged.

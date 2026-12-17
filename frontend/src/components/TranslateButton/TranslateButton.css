@@ -8,7 +8,7 @@
   border: none;
   border-radius: var(--radius-sm);
   background: var(--color-primary);
-  color: #fff;
+  color: #4a3636;
   font-weight: 600;
   transition: background var(--transition), opacity var(--transition);
 }

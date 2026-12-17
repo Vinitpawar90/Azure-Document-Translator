@@ -2,12 +2,16 @@
 
 Docs: https://learn.microsoft.com/azure/ai-services/translator/document-translation/reference/translate-document
 """
+import logging
 from typing import Optional
 
 import requests
 
 from app.config.settings import settings
+from app.services import glossary
 from app.services.errors import ServiceError, azure_error_message, map_status, require_settings
+
+logger = logging.getLogger("uvicorn.error")
 
 
 def translate_document(
@@ -33,11 +37,16 @@ def translate_document(
         "Ocp-Apim-Subscription-Region": settings.AZURE_TRANSLATOR_REGION,
     }
     files = {"document": (filename, file_bytes, mime_type)}
+    terms = glossary.tsv()
+    if terms:  # names in glossary.txt are kept as they are
+        files["glossary"] = ("glossary.tsv", terms, "text/tab-separated-values")
 
-    try:
-        response = requests.post(url, params=params, headers=headers, files=files, timeout=300)
-    except requests.RequestException as exc:
-        raise ServiceError(f"Could not reach Azure Translator: {exc}") from exc
+    response = _post(url, params, headers, files)
+    if response.status_code == 400 and "glossary" in files:
+        # never let the glossary stop a translation
+        logger.warning("Azure rejected the glossary (%s); translating without it", response.text[:300])
+        del files["glossary"]
+        response = _post(url, params, headers, files)
 
     if response.status_code != 200:
         raise ServiceError(
@@ -46,3 +55,10 @@ def translate_document(
         )
 
     return response.content
+
+
+def _post(url, params, headers, files) -> requests.Response:
+    try:
+        return requests.post(url, params=params, headers=headers, files=files, timeout=300)
+    except requests.RequestException as exc:
+        raise ServiceError(f"Could not reach Azure Translator: {exc}") from exc

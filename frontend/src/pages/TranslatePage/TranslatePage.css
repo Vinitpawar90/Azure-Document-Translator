@@ -1,3 +1,68 @@
+.translate-view {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-xl);
+}
+
+.hero {
+  max-width: 880px;
+  text-align: center;
+}
+
+.hero__eyebrow {
+  margin: 0 0 var(--space-sm);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #9a6a12;
+}
+
+.hero__title {
+  margin: 0 0 var(--space-sm);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(1.9rem, 4.5vw, 3rem);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: #374250;
+}
+
+.hero__lead {
+  max-width: 660px;
+  margin: 0 auto var(--space-lg);
+  font-size: 1.05rem;
+  line-height: 1.6;
+  color: var(--color-text-muted);
+}
+
+.hero__chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hero__chip {
+  padding: 6px var(--space-md);
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+}
+
+.hero__chip::before {
+  content: '✓';
+  margin-right: var(--space-sm);
+  color: #9a6a12;
+}
+
 .translate-page {
   width: 100%;
   max-width: 640px;

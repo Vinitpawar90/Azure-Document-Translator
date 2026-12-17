@@ -3,6 +3,7 @@ import './Sidebar.css';
 const NAV_ITEMS = [
   { id: 'translate', label: 'Translator', icon: '文' },
   { id: 'history', label: 'History', icon: '🕘' },
+  { id: 'usage', label: 'Usage', icon: '📊' },
   { id: 'help', label: 'Help', icon: '?' },
 ];
 

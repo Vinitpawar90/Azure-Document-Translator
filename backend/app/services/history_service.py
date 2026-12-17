@@ -13,7 +13,7 @@ logger = logging.getLogger("uvicorn.error")
 
 # Columns the history page needs (no internal paths)
 _PUBLIC_COLUMNS = """id, created_at, status, original_name, original_type, original_size,
-    output_name, output_type, output_size, source_language, target_language, pages,
+    output_name, output_type, output_size, source_language, target_language, pages, scanned_pages,
     duration_ms, error_message,
     (output_path IS NOT NULL AND files_deleted_at IS NULL) AS files_available,
     (original_path IS NOT NULL AND files_deleted_at IS NULL) AS original_available"""
@@ -32,6 +32,7 @@ class TranslationRecord:
     output_type: Optional[str] = None
     output_mime: Optional[str] = None
     pages: Optional[int] = None
+    scanned_pages: Optional[int] = None
     characters: int = 0
     images: int = 0
     cost_inr: float = 0.0
@@ -63,31 +64,69 @@ def save(translation_id: str, record: TranslationRecord,
             """INSERT INTO translations (
                    id, client_id, created_at, status, original_name, original_type, original_size,
                    output_name, output_type, output_mime, output_size, source_language,
-                   target_language, pages, characters, images, cost_inr, duration_ms,
+                   target_language, pages, scanned_pages, characters, images, cost_inr, duration_ms,
                    error_message, original_path, output_path)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (translation_id, record.client_id, utc_now(), record.status, record.original_name,
              record.original_type, record.original_size, record.output_name, record.output_type,
              record.output_mime, output_size, record.source_language, record.target_language,
-             record.pages, record.characters, record.images, record.cost_inr, record.duration_ms,
+             record.pages, record.scanned_pages, record.characters, record.images, record.cost_inr, record.duration_ms,
              record.error_message, original_path, output_path),
         )
 
 
-def list_for_client(client_id: Optional[str], limit: int = 50, offset: int = 0) -> dict:
+# Status filter of the history page -> SQL condition
+_STATUS_FILTERS = {
+    "done": "status = 'success' AND output_path IS NOT NULL AND files_deleted_at IS NULL",
+    "expired": "status = 'success' AND (output_path IS NULL OR files_deleted_at IS NOT NULL)",
+    "failed": "status = 'failed'",
+}
+
+
+def list_for_client(client_id: Optional[str], limit: int = 50, offset: int = 0, *,
+                    search: str = "", days: Optional[int] = None, language: str = "",
+                    status: str = "") -> dict:
+    """One page of this browser's history, newest first, with optional filters.
+
+    Also returns, for the whole history (no filters): `all_total`, and `languages`, every
+    target language used, for the filter list.
+    """
     if not client_id:
-        return {"items": [], "total": 0}
+        return {"items": [], "total": 0, "all_total": 0, "languages": []}
+
+    where, params = ["client_id = ?", "hidden_at IS NULL"], [client_id]
+    if search:
+        escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        where.append("original_name LIKE ? ESCAPE '\\'")
+        params.append(f"%{escaped}%")
+    if days:
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        where.append("created_at >= ?")
+        params.append(cutoff)
+    if language:
+        where.append("target_language = ?")
+        params.append(language)
+    if status in _STATUS_FILTERS:
+        where.append(f"({_STATUS_FILTERS[status]})")
+    condition = " AND ".join(where)
+
     with get_connection() as conn:
-        total = conn.execute(
+        total = conn.execute(f"SELECT COUNT(*) FROM translations WHERE {condition}", params).fetchone()[0]
+        rows = conn.execute(
+            f"""SELECT {_PUBLIC_COLUMNS} FROM translations WHERE {condition}
+                ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?""",
+            (*params, limit, offset),
+        ).fetchall()
+        all_total = conn.execute(
             "SELECT COUNT(*) FROM translations WHERE client_id = ? AND hidden_at IS NULL", (client_id,)
         ).fetchone()[0]
-        rows = conn.execute(
-            f"""SELECT {_PUBLIC_COLUMNS} FROM translations
-                WHERE client_id = ? AND hidden_at IS NULL
-                ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?""",
-            (client_id, limit, offset),
-        ).fetchall()
-    return {"items": [_public(row) for row in rows], "total": total}
+        languages = [row[0] for row in conn.execute(
+            """SELECT DISTINCT target_language FROM translations
+               WHERE client_id = ? AND hidden_at IS NULL ORDER BY target_language""",
+            (client_id,),
+        )]
+    return {"items": [_public(row) for row in rows], "total": total, "all_total": all_total,
+            "languages": languages}
 
 
 def get_for_client(translation_id: str, client_id: Optional[str]) -> Optional[dict]:
