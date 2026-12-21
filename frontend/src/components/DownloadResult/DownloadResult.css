@@ -42,6 +42,7 @@
   gap: var(--space-sm);
 }
 
+.download-result__view,
 .download-result__download,
 .download-result__reset {
   flex: 1;
@@ -61,6 +62,17 @@
 
 .download-result__download:hover {
   background: #0b5e0b;
+}
+
+.download-result__view {
+  background: var(--color-surface);
+  color: var(--color-success);
+  border: 1px solid var(--color-success);
+  cursor: pointer;
+}
+
+.download-result__view:hover {
+  background: var(--color-success-soft);
 }
 
 .download-result__reset {

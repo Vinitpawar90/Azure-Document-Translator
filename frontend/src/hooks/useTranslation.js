@@ -19,7 +19,9 @@ export default function useTranslation({ onFinished } = {}) {
   const [targetLang, setTargetLang] = useState('hi');
   const [status, setStatus] = useState('idle');
   const [error, setError] = useState('');
-  const [result, setResult] = useState(null); // { url, filename }
+  const [result, setResult] = useState(null); // { url, filename, notice, original: { url, filename } }
+
+  const abortRef = useRef(null); // cancels the translation that is running
 
   useEffect(() => {
     fetchLanguages()
@@ -33,7 +35,10 @@ export default function useTranslation({ onFinished } = {}) {
   // Free the object URL when the result changes or the component unmounts
   useEffect(() => {
     return () => {
-      if (result) URL.revokeObjectURL(result.url);
+      if (result) {
+        URL.revokeObjectURL(result.url);
+        URL.revokeObjectURL(result.original.url);
+      }
     };
   }, [result]);
 
@@ -59,16 +64,34 @@ export default function useTranslation({ onFinished } = {}) {
     setStatus('loading');
     setError('');
     setResult(null);
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
-      const { blob, filename, notice } = await translateDocument(file, targetLang, sourceLang);
-      setResult({ url: URL.createObjectURL(blob), filename, notice });
+      const { blob, filename, notice } = await translateDocument(file, targetLang, sourceLang, controller.signal);
+      setResult({
+        url: URL.createObjectURL(blob),
+        filename,
+        notice,
+        // the uploaded file, shown beside the translation
+        original: { url: URL.createObjectURL(file), filename: file.name },
+      });
       setStatus('success');
     } catch (err) {
-      setError(err.message);
-      setStatus('error');
+      if (err.name === 'AbortError') {
+        setStatus('idle'); // cancelled by the user: back to the form, file still chosen
+      } else {
+        setError(err.message);
+        setStatus('error');
+      }
+    } finally {
+      abortRef.current = null;
     }
     onFinishedRef.current?.();
   }, [file, targetLang, sourceLang]);
+
+  const cancel = useCallback(() => {
+    abortRef.current?.abort();
+  }, []);
 
   const reset = useCallback(() => {
     setFile(null);
@@ -88,6 +111,7 @@ export default function useTranslation({ onFinished } = {}) {
     setTargetLang,
     swapLanguages,
     translate,
+    cancel,
     reset,
   };
 }

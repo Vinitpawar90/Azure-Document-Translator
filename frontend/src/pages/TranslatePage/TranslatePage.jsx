@@ -3,6 +3,7 @@ import LanguageSelector from '../../components/LanguageSelector/LanguageSelector
 import TranslateButton from '../../components/TranslateButton/TranslateButton.jsx';
 import ProgressStatus from '../../components/ProgressStatus/ProgressStatus.jsx';
 import DownloadResult from '../../components/DownloadResult/DownloadResult.jsx';
+import TranslatingOverlay from '../../components/TranslatingOverlay/TranslatingOverlay.jsx';
 import './TranslatePage.css';
 
 function TranslatePage({ translation: t }) {
@@ -52,6 +53,10 @@ function TranslatePage({ translation: t }) {
         <ProgressStatus status={t.status} error={t.error} />
 
         {t.result && <DownloadResult result={t.result} onReset={t.reset} />}
+
+        {isLoading && (
+          <TranslatingOverlay targetLang={t.targetLang} languages={t.languages} onCancel={t.cancel} />
+        )}
       </section>
     </div>
   );

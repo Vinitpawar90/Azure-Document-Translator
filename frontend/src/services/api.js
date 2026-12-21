@@ -52,7 +52,8 @@ export async function fetchLanguages() {
   return data.languages;
 }
 
-export async function translateDocument(file, targetLanguage, sourceLanguage) {
+// signal: an AbortController's signal, to cancel the request
+export async function translateDocument(file, targetLanguage, sourceLanguage, signal) {
   const form = new FormData();
   form.append('file', file);
   form.append('target_language', targetLanguage);
@@ -60,7 +61,7 @@ export async function translateDocument(file, targetLanguage, sourceLanguage) {
     form.append('source_language', sourceLanguage);
   }
 
-  const response = await request('/translate', { method: 'POST', body: form });
+  const response = await request('/translate', { method: 'POST', body: form, signal });
   const blob = await response.blob();
   const filename = filenameFromHeader(
     response.headers.get('Content-Disposition'),
