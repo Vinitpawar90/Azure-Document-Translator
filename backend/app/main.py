@@ -8,7 +8,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config.settings import settings
-from app.database.db import init_db
+from app.database.db import close_pool, describe, init_db, is_ready
 from app.models.schemas import HealthResponse
 from app.routes import feedback_routes, history_routes, language_routes, translate_routes, usage_routes
 from app.services import ocr
@@ -42,12 +42,13 @@ async def lifespan(_app: FastAPI):
                        ", ".join(missing_docintel))
 
     init_db()
-    logger.info("Database: %s", settings.DATABASE_PATH)
+    logger.info("Database: %s", describe())
     cleanup = asyncio.create_task(_cleanup_loop())
     yield
     cleanup.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await cleanup
+    close_pool()
 
 
 app = FastAPI(title="Azure Document Translator", version="1.1.0", lifespan=lifespan)
@@ -73,5 +74,5 @@ def health():
         status="ok",
         azure_configured=not settings.missing_values(),
         document_intelligence_configured=ocr.is_configured(),
-        database_ready=settings.DATABASE_PATH.exists(),
+        database_ready=is_ready(),
     )

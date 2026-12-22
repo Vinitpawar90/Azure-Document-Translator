@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import './DocumentViewer.css';
 
-// How each type is shown. Excel and PowerPoint have no viewer in the browser: download them.
+// How each type is shown. Excel and PowerPoint have no viewer in the browser: they are downloaded from the result instead.
 const KINDS = {
   pdf: 'pdf',
   png: 'image', jpg: 'image', jpeg: 'image', bmp: 'image', gif: 'image', webp: 'image', tif: 'image', tiff: 'image',
@@ -16,12 +16,12 @@ const extension = (filename = '') => filename.split('.').pop().toLowerCase();
 export const viewerKind = (filename) => KINDS[extension(filename)] || null;
 
 /** One document, shown as well as the browser can. */
-function DocumentPane({ url, filename, label }) {
+function DocumentPane({ url, filename, label, downloadable = false }) {
   const kind = viewerKind(filename);
   const wordRef = useRef(null);
   const [text, setText] = useState('');
   const [frameUrl, setFrameUrl] = useState('');
-  const [error, setError] = useState(kind ? '' : 'There is no preview for this type of file. Download it to open it.');
+  const [error, setError] = useState(kind ? '' : 'There is no preview for this type of file. Close this window and use Download to open it.');
   const [loading, setLoading] = useState(Boolean(kind) && kind !== 'image');
 
   useEffect(() => {
@@ -46,7 +46,7 @@ function DocumentPane({ url, filename, label }) {
           }
         }
       } catch {
-        if (!cancelled) setError('This file could not be shown. Download it to open it.');
+        if (!cancelled) setError('This file could not be shown. Close this window and use Download to open it.');
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -63,14 +63,16 @@ function DocumentPane({ url, filename, label }) {
       <header className="viewer__pane-header">
         <span className="viewer__pane-label">{label}</span>
         <span className="viewer__pane-name" title={filename}>{filename}</span>
-        <a className="viewer__pane-download" href={url} download={filename}>Download</a>
+        {downloadable && (
+          <a className="viewer__pane-download" href={url} download={filename}>Download</a>
+        )}
       </header>
 
       <div className="viewer__pane-body">
         {loading && <p className="viewer__status">Loading preview…</p>}
         {error && <p className="viewer__status">{error}</p>}
 
-        {!error && kind === 'pdf' && frameUrl && <iframe className="viewer__frame" src={frameUrl} title={filename} />}
+        {!error && kind === 'pdf' && frameUrl && <iframe className="viewer__frame" src={`${frameUrl}#toolbar=0`} title={filename} />}
         {!error && kind === 'image' && (
           <img className="viewer__image" src={url} alt={filename} onError={() => setError('This picture could not be shown.')} />
         )}
@@ -86,7 +88,7 @@ function DocumentPane({ url, filename, label }) {
 }
 
 /**
- * documents: [{ url, filename, label }], shown side by side (stacked on narrow screens).
+ * documents: [{ url, filename, label, downloadable }], shown side by side (stacked on narrow screens).
  * Closes with Escape, the ✕ button or a click outside.
  */
 function DocumentViewer({ documents, onClose }) {

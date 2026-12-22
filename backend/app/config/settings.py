@@ -39,9 +39,12 @@ class Settings:
     FRONTEND_ORIGIN: str = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
     MAX_FILE_SIZE_MB: int = int(os.getenv("MAX_FILE_SIZE_MB", "10"))
 
-    # --- Database + saved files (history, usage & cost, audit log) ---
+    # --- Database: PostgreSQL (history, usage & cost, audit log, feedback) ---
+    # e.g. postgresql://postgres:<password>@localhost:5432/azure_translator
+    DATABASE_URL: str = os.getenv("DATABASE_URL", "").strip()
+
+    # --- Saved files (uploads, translations, feedback screenshots) ---
     DATA_DIR: Path = Path(os.getenv("DATA_DIR") or _default_data_dir())
-    DATABASE_PATH: Path = DATA_DIR / "app.db"
     FILES_DIR: Path = DATA_DIR / "files"
     # Saved files are deleted after this many days (0 = keep forever). The history
     # record and its usage numbers are kept.

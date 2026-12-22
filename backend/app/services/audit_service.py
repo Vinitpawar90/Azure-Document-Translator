@@ -27,7 +27,7 @@ def log(action: str, request: Optional[Request] = None, translation_id: Optional
             conn.execute(
                 """INSERT INTO audit_log (created_at, action, client_id, ip_address, user_agent,
                                           translation_id, details)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (%s, %s, %s, %s, %s, %s, %s)""",
                 (utc_now(), action, client_id, ip_address, user_agent, translation_id,
                  json.dumps(details, ensure_ascii=False) if details else None),
             )

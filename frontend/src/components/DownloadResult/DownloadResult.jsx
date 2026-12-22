@@ -9,7 +9,7 @@ function DownloadResult({ result, onReset }) {
 
   const documents = [
     { url: result.original.url, filename: result.original.filename, label: 'Original' },
-    { url: result.url, filename: result.filename, label: 'Translated' },
+    { url: result.url, filename: result.filename, label: 'Translated', downloadable: true },
   ];
 
   return (

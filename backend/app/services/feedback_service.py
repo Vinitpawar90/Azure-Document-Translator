@@ -34,7 +34,7 @@ def save(message: str, page: Optional[str], screenshot: Optional[bytes], client_
         conn.execute(
             """INSERT INTO feedback (id, created_at, client_id, message, page, screenshot_path,
                                      ip_address, user_agent)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
             (feedback_id, utc_now(), client_id, message, page, screenshot_path, ip_address, user_agent),
         )
     return feedback_id

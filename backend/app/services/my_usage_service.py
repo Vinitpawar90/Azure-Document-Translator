@@ -28,7 +28,8 @@ def current_month(tz_minutes: int) -> str:
 
 def for_client(client_id: Optional[str], month: str, tz_minutes: int) -> dict:
     start, end, previous_start = _month_bounds(month, tz_minutes)
-    local = f"'{tz_minutes:+d} minutes'"  # SQLite modifier: UTC -> browser time
+    # UTC text -> the browser's local time
+    local = "((created_at::timestamptz AT TIME ZONE 'UTC') + make_interval(mins => %s))"
     report = {
         "month": month,
         "months": [],
@@ -44,9 +45,9 @@ def for_client(client_id: Optional[str], month: str, tz_minutes: int) -> dict:
         return report
 
     with get_connection() as conn:
-        mine, period = "client_id = ?", "created_at >= ? AND created_at < ?"
+        mine, period = "client_id = %s", "created_at >= %s AND created_at < %s"
         row = conn.execute(
-            f"""SELECT SUM(status = 'success'), SUM(status = 'failed'),
+            f"""SELECT COUNT(*) FILTER (WHERE status = 'success'), COUNT(*) FILTER (WHERE status = 'failed'),
                        COALESCE(SUM(CASE WHEN status = 'success' THEN pages END), 0)
                 FROM translations WHERE {mine} AND {period}""",
             (client_id, start, end),
@@ -73,10 +74,10 @@ def for_client(client_id: Optional[str], month: str, tz_minutes: int) -> dict:
         report["days"] = [
             {"date": day, "pages": pages}
             for day, pages in conn.execute(
-                f"""SELECT date(created_at, {local}) AS day, COALESCE(SUM(pages), 0)
+                f"""SELECT to_char({local}, 'YYYY-MM-DD') AS day, COALESCE(SUM(pages), 0)
                     FROM translations WHERE {mine} AND status = 'success' AND {period}
                     GROUP BY day ORDER BY day""",
-                (client_id, start, end),
+                (tz_minutes, client_id, start, end),
             )
         ]
 
@@ -90,9 +91,9 @@ def for_client(client_id: Optional[str], month: str, tz_minutes: int) -> dict:
 
         report["months"] = [
             m for (m,) in conn.execute(
-                f"""SELECT DISTINCT strftime('%Y-%m', created_at, {local}) AS m FROM translations
+                f"""SELECT DISTINCT to_char({local}, 'YYYY-MM') AS m FROM translations
                     WHERE {mine} ORDER BY m DESC""",
-                (client_id,),
+                (tz_minutes, client_id),
             )
         ]
     return report

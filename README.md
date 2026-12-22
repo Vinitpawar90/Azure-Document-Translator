@@ -133,7 +133,7 @@ Next time, you only need `python run.py` (with the venv activated) and `npm run 
 
 ## 5. Where data is stored
 
-Everything is stored in one folder, created automatically on first start:
+Records are kept in a **PostgreSQL** database. Files are kept in a folder, created automatically on first start:
 
 - `D:\translator-data\` if the computer has a D: drive,
 - otherwise `backend\data\`.
@@ -142,7 +142,7 @@ To use a different folder, set `DATA_DIR` in `.env`.
 
 | Item | Location |
 | ---- | -------- |
-| Database (one file, SQLite) | `translator-data\app.db` |
+| Database (PostgreSQL) | the database named in `DATABASE_URL` in `backend\.env` (e.g. `azure_translator`) |
 | Uploaded and translated files | `translator-data\files\<id>\` (deleted after 30 days; the record is kept) |
 | Feedback screenshots | `translator-data\files\feedback\` |
 
@@ -155,11 +155,11 @@ To use a different folder, set `DATA_DIR` in `.env`.
 | `feedback` | Feedback messages: text, page it was sent from, browser id, time, screenshot file |
 | `settings` | Prices used for the cost estimate |
 
-**Usage, cost and the audit log are not shown in the app.** Only people who can open the `translator-data` folder can see them. Users see only their own history, without costs.
+**Usage, cost and the audit log are not shown in the app.** Only people with a login to the PostgreSQL database can see them. Users see only their own history, without costs.
 
 ### How to view it
-- **VS Code:** install the *SQLite Viewer* extension, then open `app.db`. The workspace file `Azure-translator.code-workspace` already shows the data folder next to the code.
-- **Any computer:** [DB Browser for SQLite](https://sqlitebrowser.org/) (free).
+- **pgAdmin** (installed with PostgreSQL): Servers → PostgreSQL → Databases → `azure_translator` → Schemas → public → Tables / Views.
+- **Command line:** `psql -U postgres -d azure_translator`, then e.g. `SELECT * FROM report_usage_monthly;`
 
 Ready-made reports (times in Indian time):
 
@@ -171,7 +171,13 @@ Ready-made reports (times in Indian time):
 | `report_audit_log` | The audit trail |
 | `report_feedback` | Feedback messages |
 
-**Backup:** stop the backend and copy the whole `translator-data` folder.
+**Backup:** `pg_dump -U postgres -d azure_translator -f translator-backup.sql` for the records, plus a copy of the `translator-data` folder for the files.
+
+### Setting up PostgreSQL
+1. Install PostgreSQL and create the database: `CREATE DATABASE azure_translator;` (or let step 3 do it).
+2. In `backend\.env` set `DATABASE_URL=postgresql://postgres:<password>@localhost:5432/azure_translator`.
+3. Moving from the older SQLite version? With the backend stopped, run `python scripts/move_to_postgres.py` from the `backend` folder. It copies everything from `app.db`, checks the counts, then renames `app.db` to `app.db.before-postgres`.
+4. Start the backend: the tables and reports are created on start.
 
 ## 6. Cost
 
@@ -203,13 +209,14 @@ Translator makes up about 98% of the bill. The full breakdown, with monthly scen
 | A brand name is translated | Add it to `backend\glossary.txt` and restart the backend |
 | "File too large" | Maximum is 10 MB (change `MAX_FILE_SIZE_MB`) and 50 scanned pages |
 | The website opens but nothing works | The backend isn't running: start it with `python run.py` |
-| New feedback doesn't appear in `app.db` | Refresh or reopen the viewer; it may show an old copy |
+| Backend stops at start with "DATABASE_URL is not set" or a connection error | Check `DATABASE_URL` in `backend\.env`, and that the PostgreSQL service is running (Windows: Services → postgresql-x64-16) |
+| New feedback doesn't appear in pgAdmin | Press Refresh (F5) on the table |
 
 ---
 
 ## 9. For developers
 
-**Stack:** Python + FastAPI (backend; keeps the Azure keys on the server) · React 18 + Vite 5 (frontend) · SQLite · PyMuPDF, Pillow, NumPy.
+**Stack:** Python + FastAPI (backend; keeps the Azure keys on the server) · React 18 + Vite 5 (frontend) · PostgreSQL (psycopg) · PyMuPDF, Pillow, NumPy.
 
 During development, Vite forwards `/api` requests to the backend at 127.0.0.1:8000. Interactive API docs: http://127.0.0.1:8000/docs.
 
@@ -239,7 +246,7 @@ backend/
   app/
     main.py                      app start-up, routes, cleanup of old files
     config/settings.py           reads .env
-    database/db.py               SQLite tables, report views, prices
+    database/db.py               PostgreSQL tables, report views, prices
     routes/                      API endpoints: translate, languages, history, feedback
     services/
       azure_translator.py        Document Translation

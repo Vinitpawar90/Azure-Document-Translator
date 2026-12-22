@@ -111,6 +111,11 @@
   background: #0b5e0b;
 }
 
+.viewer__pane-download:focus-visible {
+  outline: 3px solid var(--color-primary, #106ebe);
+  outline-offset: 2px;
+}
+
 .viewer__pane-body {
   position: relative;
   flex: 1;

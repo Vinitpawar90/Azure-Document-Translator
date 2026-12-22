@@ -66,7 +66,7 @@ def save(translation_id: str, record: TranslationRecord,
                    output_name, output_type, output_mime, output_size, source_language,
                    target_language, pages, scanned_pages, characters, images, cost_inr, duration_ms,
                    error_message, original_path, output_path)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
             (translation_id, record.client_id, utc_now(), record.status, record.original_name,
              record.original_type, record.original_size, record.output_name, record.output_type,
              record.output_mime, output_size, record.source_language, record.target_language,
@@ -94,17 +94,17 @@ def list_for_client(client_id: Optional[str], limit: int = 50, offset: int = 0, 
     if not client_id:
         return {"items": [], "total": 0, "all_total": 0, "languages": []}
 
-    where, params = ["client_id = ?", "hidden_at IS NULL"], [client_id]
+    where, params = ["client_id = %s", "hidden_at IS NULL"], [client_id]
     if search:
         escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        where.append("original_name LIKE ? ESCAPE '\\'")
+        where.append("original_name ILIKE %s ESCAPE '\\'")
         params.append(f"%{escaped}%")
     if days:
         cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        where.append("created_at >= ?")
+        where.append("created_at >= %s")
         params.append(cutoff)
     if language:
-        where.append("target_language = ?")
+        where.append("target_language = %s")
         params.append(language)
     if status in _STATUS_FILTERS:
         where.append(f"({_STATUS_FILTERS[status]})")
@@ -114,15 +114,15 @@ def list_for_client(client_id: Optional[str], limit: int = 50, offset: int = 0, 
         total = conn.execute(f"SELECT COUNT(*) FROM translations WHERE {condition}", params).fetchone()[0]
         rows = conn.execute(
             f"""SELECT {_PUBLIC_COLUMNS} FROM translations WHERE {condition}
-                ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?""",
+                ORDER BY created_at DESC, id DESC LIMIT %s OFFSET %s""",
             (*params, limit, offset),
         ).fetchall()
         all_total = conn.execute(
-            "SELECT COUNT(*) FROM translations WHERE client_id = ? AND hidden_at IS NULL", (client_id,)
+            "SELECT COUNT(*) FROM translations WHERE client_id = %s AND hidden_at IS NULL", (client_id,)
         ).fetchone()[0]
         languages = [row[0] for row in conn.execute(
             """SELECT DISTINCT target_language FROM translations
-               WHERE client_id = ? AND hidden_at IS NULL ORDER BY target_language""",
+               WHERE client_id = %s AND hidden_at IS NULL ORDER BY target_language""",
             (client_id,),
         )]
     return {"items": [_public(row) for row in rows], "total": total, "all_total": all_total,
@@ -135,7 +135,7 @@ def get_for_client(translation_id: str, client_id: Optional[str]) -> Optional[di
         return None
     with get_connection() as conn:
         row = conn.execute(
-            "SELECT * FROM translations WHERE id = ? AND client_id = ? AND hidden_at IS NULL",
+            "SELECT * FROM translations WHERE id = %s AND client_id = %s AND hidden_at IS NULL",
             (translation_id, client_id),
         ).fetchone()
     return dict(row) if row else None
@@ -148,8 +148,8 @@ def hide(translation_id: str, client_id: Optional[str]) -> bool:
     now = utc_now()
     with get_connection() as conn:
         changed = conn.execute(
-            """UPDATE translations SET hidden_at = ?, files_deleted_at = COALESCE(files_deleted_at, ?)
-               WHERE id = ? AND client_id = ? AND hidden_at IS NULL""",
+            """UPDATE translations SET hidden_at = %s, files_deleted_at = COALESCE(files_deleted_at, %s)
+               WHERE id = %s AND client_id = %s AND hidden_at IS NULL""",
             (now, now, translation_id, client_id),
         ).rowcount
     if changed:
@@ -163,11 +163,11 @@ def clear_for_client(client_id: Optional[str]) -> int:
     now = utc_now()
     with get_connection() as conn:
         ids = [row[0] for row in conn.execute(
-            "SELECT id FROM translations WHERE client_id = ? AND hidden_at IS NULL", (client_id,)
+            "SELECT id FROM translations WHERE client_id = %s AND hidden_at IS NULL", (client_id,)
         )]
         conn.execute(
-            """UPDATE translations SET hidden_at = ?, files_deleted_at = COALESCE(files_deleted_at, ?)
-               WHERE client_id = ? AND hidden_at IS NULL""",
+            """UPDATE translations SET hidden_at = %s, files_deleted_at = COALESCE(files_deleted_at, %s)
+               WHERE client_id = %s AND hidden_at IS NULL""",
             (now, now, client_id),
         )
     for translation_id in ids:
@@ -184,13 +184,13 @@ def delete_expired_files() -> int:
     with get_connection() as conn:
         ids = [row[0] for row in conn.execute(
             """SELECT id FROM translations
-               WHERE files_deleted_at IS NULL AND output_path IS NOT NULL AND created_at < ?""",
+               WHERE files_deleted_at IS NULL AND output_path IS NOT NULL AND created_at < %s""",
             (cutoff,),
         )]
         if ids:
-            conn.executemany(
-                "UPDATE translations SET files_deleted_at = ? WHERE id = ?",
-                [(utc_now(), translation_id) for translation_id in ids],
+            conn.execute(
+                "UPDATE translations SET files_deleted_at = %s WHERE id = ANY(%s)",
+                (utc_now(), ids),
             )
     for translation_id in ids:
         file_store.delete_all(translation_id)
