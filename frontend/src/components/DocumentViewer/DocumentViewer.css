@@ -172,6 +172,143 @@
   margin-bottom: var(--space-md);
 }
 
+.viewer__pane-note {
+  flex-shrink: 0;
+  font-size: var(--font-size-xs, 0.75rem);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+/* PowerPoint: slides drawn by utils/pptxRender.js, one under the other */
+.viewer__slides {
+  padding: var(--space-md);
+}
+
+.pptx-slide-number {
+  margin: 0 0 4px;
+  font-size: var(--font-size-xs, 0.75rem);
+  color: var(--color-text-muted);
+}
+
+.pptx-slide {
+  position: relative;
+  width: 100%;
+  margin-bottom: var(--space-md);
+  overflow: hidden;
+  background: #fff;
+  box-shadow: var(--shadow-md);
+  container-type: inline-size; /* text sizes are a share of the slide's width (cqw) */
+  font-family: Calibri, 'Segoe UI', 'Nirmala UI', 'Noto Sans', sans-serif;
+  color: #000;
+}
+
+.pptx-shape {
+  word-wrap: break-word;
+}
+
+.pptx-para {
+  white-space: pre-wrap;
+}
+
+.pptx-slide img {
+  display: block;
+}
+
+.pptx-missing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed #b0b7c3;
+  color: #6b7280;
+  font-size: 1.4cqw;
+}
+
+.pptx-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.pptx-table td {
+  padding: 0.3cqw 0.6cqw;
+  border: 1px solid #c7ccd4;
+  vertical-align: top;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+/* Excel: sheets drawn by utils/xlsxRender.js */
+.viewer__sheets {
+  min-height: 100%;
+  background: #fff;
+}
+
+.xlsx-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  gap: 2px;
+  padding: 6px 8px 0;
+  overflow-x: auto;
+  background: #eef0f3;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.xlsx-tab {
+  padding: 4px 12px;
+  border: 1px solid var(--color-border);
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+  background: #f8f9fa;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.xlsx-tab[aria-selected='true'] {
+  background: #fff;
+  font-weight: 600;
+}
+
+.xlsx-body {
+  overflow: auto;
+}
+
+.xlsx-table {
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+}
+
+.xlsx-table th,
+.xlsx-table td {
+  min-width: 64px;
+  max-width: 320px;
+  padding: 3px 8px;
+  border: 1px solid #dde1e6;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  vertical-align: top;
+}
+
+.xlsx-table th {
+  background: #f3f4f6;
+  color: var(--color-text-muted);
+  font-weight: 500;
+  text-align: center;
+}
+
+.xlsx-number {
+  text-align: right;
+}
+
+.xlsx-note {
+  padding: var(--space-sm) var(--space-md);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
 /* narrow screens: one above the other */
 @media (max-width: 860px) {
   .viewer {

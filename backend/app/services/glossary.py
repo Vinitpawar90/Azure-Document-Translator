@@ -7,35 +7,36 @@ Without this, Translator turns names into ordinary words ("Bajaj Life" became "à
 - Document Translation (Word, PowerPoint, Excel, ...): the terms are sent as a glossary
   file that maps each term to itself.
 
-Edit glossary.txt (one term per line, # for comments) and restart the backend.
+Names come from glossary.txt (one per line, # for comments) and the database table `terms`
+(kind 'name'); changes to either take effect within a minute, without a restart (term_store).
 """
 import html
 import re
 from functools import lru_cache
-from typing import List
+from typing import List, Optional, Tuple
 
 from app.config.settings import BACKEND_DIR
+from app.services import term_store
 
 GLOSSARY_FILE = BACKEND_DIR / "glossary.txt"
 
 _SPAN = re.compile(r"</?span\b[^>]*>", re.I)
 
 
-@lru_cache(maxsize=1)
 def terms() -> List[str]:
-    try:
-        lines = GLOSSARY_FILE.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return []
-    found = {line.strip() for line in lines if line.strip() and not line.strip().startswith("#")}
+    found = set(term_store.file_lines(GLOSSARY_FILE)) | set(term_store.database_terms("name"))
     return sorted(found, key=len, reverse=True)  # longest first: "Bajaj Life" before "Bajaj"
 
 
-@lru_cache(maxsize=1)
 def _pattern():
-    if not terms():
+    return _whole_words(tuple(terms()))
+
+
+@lru_cache(maxsize=8)
+def _whole_words(found: Tuple[str, ...]) -> Optional["re.Pattern[str]"]:
+    if not found:
         return None
-    alternatives = "|".join(re.escape(term) for term in terms())
+    alternatives = "|".join(re.escape(term) for term in found)
     return re.compile(rf"(?<!\w)(?:{alternatives})(?!\w)", re.I)
 
 
@@ -69,12 +70,16 @@ def restore(translated_html: str) -> str:
     return pattern.sub(lambda m: m.group() + (" " if m.end() < len(text) and text[m.end()].isalnum() else ""), text)
 
 
-@lru_cache(maxsize=1)
 def _loose_pattern():
     """Terms anywhere, even glued to other letters (the case restore() repairs)."""
-    if not terms():
+    return _anywhere(tuple(terms()))
+
+
+@lru_cache(maxsize=8)
+def _anywhere(found: Tuple[str, ...]) -> Optional["re.Pattern[str]"]:
+    if not found:
         return None
-    return re.compile("|".join(re.escape(term) for term in terms()), re.I)
+    return re.compile("|".join(re.escape(term) for term in found), re.I)
 
 
 def tsv() -> bytes:

@@ -91,10 +91,12 @@ export const clearHistory = async () => (await request('/history', { method: 'DE
 
 // ---------- feedback ----------
 
-export async function sendFeedback(message, page, screenshotBlob) {
+// translationId: the translation on screen, if any (its files are kept with the feedback)
+export async function sendFeedback(message, page, screenshotBlob, translationId) {
   const form = new FormData();
   form.append('message', message);
   if (page) form.append('page', page);
+  if (translationId) form.append('translation_id', translationId);
   if (screenshotBlob) {
     const ext = screenshotBlob.type === 'image/jpeg' ? 'jpg' : 'png';
     form.append('screenshot', screenshotBlob, `screenshot.${ext}`);

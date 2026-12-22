@@ -1,13 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import './DocumentViewer.css';
 
-// How each type is shown. Excel and PowerPoint have no viewer in the browser: they are downloaded from the result instead.
+// How each type is shown. Browsers cannot show PowerPoint or Excel files: their slides and sheets
+// are drawn by the app itself (utils/pptxRender, utils/xlsxRender), as a close preview.
 const KINDS = {
   pdf: 'pdf',
   png: 'image', jpg: 'image', jpeg: 'image', bmp: 'image', gif: 'image', webp: 'image', tif: 'image', tiff: 'image',
   txt: 'text', md: 'text', csv: 'text', tsv: 'text',
   html: 'html', htm: 'html',
   docx: 'word',
+  pptx: 'slides',
+  xlsx: 'sheets',
+};
+
+// a note under the name for previews the app draws itself
+const APPROXIMATE = {
+  slides: 'Preview: fonts and effects may differ from PowerPoint',
+  sheets: 'Preview: values only, without Excel formatting',
 };
 
 const extension = (filename = '') => filename.split('.').pop().toLowerCase();
@@ -19,6 +28,7 @@ export const viewerKind = (filename) => KINDS[extension(filename)] || null;
 function DocumentPane({ url, filename, label, downloadable = false }) {
   const kind = viewerKind(filename);
   const wordRef = useRef(null);
+  const drawnRef = useRef(null); // slides or sheets drawn by the app
   const [text, setText] = useState('');
   const [frameUrl, setFrameUrl] = useState('');
   const [error, setError] = useState(kind ? '' : 'There is no preview for this type of file. Close this window and use Download to open it.');
@@ -28,6 +38,7 @@ function DocumentPane({ url, filename, label, downloadable = false }) {
     if (!kind || kind === 'image') return undefined;
     let cancelled = false;
     let ownUrl = '';
+    let release = null; // frees the pictures of drawn slides
     const load = async () => {
       try {
         const blob = await (await fetch(url)).blob();
@@ -44,6 +55,12 @@ function DocumentPane({ url, filename, label, downloadable = false }) {
             wordRef.current.innerHTML = '';
             await renderAsync(blob, wordRef.current, null, { inWrapper: true });
           }
+        } else if (kind === 'slides' || kind === 'sheets') {
+          // loaded only when such a file is viewed
+          const draw = kind === 'slides'
+            ? (await import('../../utils/pptxRender.js')).renderPptx
+            : (await import('../../utils/xlsxRender.js')).renderXlsx;
+          if (!cancelled && drawnRef.current) release = await draw(blob, drawnRef.current);
         }
       } catch {
         if (!cancelled) setError('This file could not be shown. Close this window and use Download to open it.');
@@ -55,6 +72,7 @@ function DocumentPane({ url, filename, label, downloadable = false }) {
     return () => {
       cancelled = true;
       if (ownUrl) URL.revokeObjectURL(ownUrl);
+      if (typeof release === 'function') release();
     };
   }, [url, kind]);
 
@@ -63,6 +81,7 @@ function DocumentPane({ url, filename, label, downloadable = false }) {
       <header className="viewer__pane-header">
         <span className="viewer__pane-label">{label}</span>
         <span className="viewer__pane-name" title={filename}>{filename}</span>
+        {APPROXIMATE[kind] && <span className="viewer__pane-note">{APPROXIMATE[kind]}</span>}
         {downloadable && (
           <a className="viewer__pane-download" href={url} download={filename}>Download</a>
         )}
@@ -82,6 +101,8 @@ function DocumentPane({ url, filename, label, downloadable = false }) {
           <iframe className="viewer__frame viewer__frame--page" sandbox="" srcDoc={text} title={filename} />
         )}
         {kind === 'word' && <div className="viewer__word" ref={wordRef} />}
+        {kind === 'slides' && <div className="viewer__slides" ref={drawnRef} />}
+        {kind === 'sheets' && <div className="viewer__sheets" ref={drawnRef} />}
       </div>
     </section>
   );

@@ -20,7 +20,7 @@ async function capturePage() {
   return toBlob('image/jpeg', 0.8); // very large pages: smaller JPEG instead
 }
 
-function FeedbackDialog({ open, page, onClose }) {
+function FeedbackDialog({ open, page, translationId, onClose }) {
   const [message, setMessage] = useState('');
   const [screenshot, setScreenshot] = useState(null); // { blob, url }
   const [status, setStatus] = useState('idle'); // idle | capturing | sending | sent
@@ -81,7 +81,7 @@ function FeedbackDialog({ open, page, onClose }) {
     setError('');
     setStatus('sending');
     try {
-      await sendFeedback(message.trim(), page, screenshot?.blob);
+      await sendFeedback(message.trim(), page, screenshot?.blob, translationId);
       setStatus('sent');
     } catch (err) {
       setError(err.message);
@@ -143,6 +143,12 @@ function FeedbackDialog({ open, page, onClose }) {
                 ?
               </span>
             </p>
+
+            {translationId && (
+              <p className="feedback-dialog__shot-text">
+                Your feedback will be linked to the translation on screen, so we can look at its files.
+              </p>
+            )}
 
             <p className="feedback-dialog__shot-text">A screenshot will help us better understand your feedback.</p>
 

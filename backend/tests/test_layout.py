@@ -273,6 +273,122 @@ def test_much_longer_translation_is_reported(translated):
     assert result.cramped >= 1
 
 
+# ---------- two-column pages (papers, newsletters) ----------
+
+_PAPER = ("In the era of digital transformation the demand for intelligent human-like conversational systems "
+          "has grown rapidly across industries Traditional chatbots which rely heavily on predefined rule-based "
+          "responses often fail to understand the context tone and intent behind user inputs resulting in rigid "
+          "unsatisfactory interactions with their users").split() * 2
+
+
+def _justified_column(page, x, width, size, font, rows):
+    """A justified column, each word stored as its own piece (as many PDF makers do)."""
+    lines, current = [], []
+    for word in _PAPER:
+        if current and pymupdf.get_text_length(" ".join(current + [word]), fontname=font, fontsize=size) > width:
+            lines.append(current)
+            current = []
+        current.append(word)
+    for i, words in enumerate(lines[:rows]):
+        widths = [pymupdf.get_text_length(w, fontname=font, fontsize=size) for w in words]
+        gap = (width - sum(widths)) / max(1, len(words) - 1)
+        left = x
+        for word, w in zip(words, widths):
+            page.insert_text((left, 100 + i * size * 1.2), word, fontsize=size, fontname=font)
+            left += w + gap
+
+
+@pytest.mark.parametrize("gutter", [10, 13, 18])
+def test_narrow_gutter_keeps_columns_apart(gutter):
+    # a 9 pt bold abstract beside 10 pt body text, a gutter narrower than the gap allowed inside a line:
+    # the two columns were once read as one line and their translations written over each other
+    width = (612 - 108 - gutter) / 2
+
+    def draw(page):
+        _justified_column(page, 54, width, 9, "tibo", 12)
+        _justified_column(page, 54 + width + gutter, width, 10, "tiro", 12)
+
+    blocks = _blocks(_pdf(draw))
+    assert len(blocks) == 2
+    assert all(b.rect.width <= width + 2 for b in blocks), "a paragraph runs across both columns"
+
+
+def test_two_columns_translated_never_overlap(translated):
+    width = (612 - 108 - 12) / 2
+
+    def draw(page):
+        _justified_column(page, 54, width, 9, "tibo", 12)
+        _justified_column(page, 54 + width + 12, width, 10, "tiro", 12)
+
+    doc, _ = translated(_pdf(draw), factor=1.6)
+    gutter = 54 + width + 6
+    crossing = [text for rect, text in _lines(doc[0]) if rect.x0 < gutter - 2 and rect.x1 > gutter + 2]
+    assert not crossing, f"translated text runs across the gutter: {crossing[:2]}"
+
+
+def test_aligned_word_gaps_of_one_column_do_not_split_it():
+    # a column whose lines were all cut at the same place, a wide word space apart: one paragraph
+    def draw(page):
+        cut = 50 + pymupdf.get_text_length("Alpha beta", fontsize=10) + 5
+        for row in range(8):
+            page.insert_text((50, 100 + row * 13), "Alpha beta", fontsize=10)
+            page.insert_text((cut, 100 + row * 13), "gamma delta epsilon", fontsize=10)
+
+    blocks = _blocks(_pdf(draw))
+    assert len(blocks) == 1
+
+
+# ---------- text standing on end ----------
+
+def test_turned_labels_are_translated_the_same_way_round(translated):
+    def draw(page):
+        page.insert_text((50, 100), "Ordinary text across the page", fontsize=11)
+        page.insert_text((80, 400), "Column heading upwards", fontsize=10, rotate=90)
+        page.insert_text((300, 200), "Side label downwards", fontsize=10, rotate=270)
+        # a diagonal watermark is left as it is
+        page.insert_text((200, 700), "DRAFT COPY", fontsize=30, morph=(pymupdf.Point(200, 700), pymupdf.Matrix(45)))
+
+    doc, _ = translated(_pdf(draw))
+    page = doc[0]
+    text = page.get_text()
+    for word in ("Ordinary", "Column", "heading", "Side", "label"):
+        assert word not in text, f"{word!r} was left untranslated"
+    assert "DRAFT" in text
+    directions = {tuple(round(v) for v in line["dir"])
+                  for block in page.get_text("dict")["blocks"] for line in block.get("lines", [])
+                  if "Zqzqz" in "".join(span["text"] for span in line["spans"])}
+    assert {(1, 0), (0, -1), (0, 1)} <= directions, f"translations not written the same way round: {directions}"
+
+
+# ---------- last-resort safeguards ----------
+
+def _block(rect, text="Text"):
+    return pdf_inplace._Block(page=0, rect=pymupdf.Rect(rect), spans=[pymupdf.Rect(rect)], text=text, size=10,
+                              color=(0, 0, 0), bold=False, italic=False, serif=False, align="left",
+                              line_height=1.2, lines=3)
+
+
+def test_blocks_misread_on_top_of_each_other_are_still_written_apart():
+    # however a page is misread, no two translations are ever written over each other
+    for rects in (
+        [(50, 100, 550, 160), (300, 120, 550, 200)],   # overlapping
+        [(54, 90, 558, 211), (312, 114, 558, 187)],    # one wholly inside the other (columns read as one)
+    ):
+        blocks = [_block(rect) for rect in rects]
+        boxes = pdf_inplace._separate(blocks, [pymupdf.Rect(b.rect) for b in blocks])
+        common = boxes[0] & boxes[1]
+        assert common.is_empty or common.width < 0.5 or common.height < 0.5, rects
+
+
+def test_a_passage_that_cannot_fit_is_still_written_and_reported():
+    doc = pymupdf.open()
+    page = doc.new_page()
+    block = _block((50, 100, 52, 101), "Zqzqz " * 200)
+    scale = pdf_inplace._insert(page, pymupdf.Rect(50, 100, 52, 101), block.text, block)
+    assert "Zqzqz" in page.get_text(), "the passage was left out"
+    assert scale < pdf_inplace.CRAMPED_SCALE, "the user was not told"
+
+
 # ---------- pictures ----------
 
 def test_picture_table_borders_survive():

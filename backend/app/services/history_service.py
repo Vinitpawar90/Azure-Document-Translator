@@ -3,7 +3,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Dict, Optional
 
 from app.config.settings import settings
 from app.database.db import get_connection, utc_now
@@ -38,6 +38,11 @@ class TranslationRecord:
     cost_inr: float = 0.0
     duration_ms: Optional[int] = None
     error_message: Optional[str] = None
+    words: Optional[int] = None               # words in the translated file (quality_check)
+    untranslated_words: Optional[int] = None  # of them, left in the original language
+    pictures_translated: Optional[int] = None
+    pictures_skipped: Optional[int] = None
+    untranslated_phrases: Optional[Dict[str, int]] = None  # phrase -> times (not a column)
 
 
 def new_id() -> str:
@@ -59,20 +64,33 @@ def save(translation_id: str, record: TranslationRecord,
             file_store.delete_all(translation_id)
             original_path = output_path = None
 
+    now = utc_now()
     with get_connection() as conn:
         conn.execute(
             """INSERT INTO translations (
                    id, client_id, created_at, status, original_name, original_type, original_size,
                    output_name, output_type, output_mime, output_size, source_language,
                    target_language, pages, scanned_pages, characters, images, cost_inr, duration_ms,
-                   error_message, original_path, output_path)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-            (translation_id, record.client_id, utc_now(), record.status, record.original_name,
+                   error_message, original_path, output_path,
+                   words, untranslated_words, pictures_translated, pictures_skipped)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                       %s, %s, %s, %s)""",
+            (translation_id, record.client_id, now, record.status, record.original_name,
              record.original_type, record.original_size, record.output_name, record.output_type,
              record.output_mime, output_size, record.source_language, record.target_language,
              record.pages, record.scanned_pages, record.characters, record.images, record.cost_inr, record.duration_ms,
-             record.error_message, original_path, output_path),
+             record.error_message, original_path, output_path,
+             record.words, record.untranslated_words, record.pictures_translated, record.pictures_skipped),
         )
+        if record.untranslated_phrases:
+            with conn.cursor() as cursor:
+                cursor.executemany(
+                    """INSERT INTO untranslated_phrases (translation_id, phrase, occurrences, target_language,
+                                                         created_at)
+                       VALUES (%s, %s, %s, %s, %s)""",
+                    [(translation_id, phrase, times, record.target_language, now)
+                     for phrase, times in record.untranslated_phrases.items()],
+                )
 
 
 # Status filter of the history page -> SQL condition

@@ -16,6 +16,7 @@ Damaged Hindi/Devanagari text is repaired before translation, as in the Word rou
 lines OCR read correctly (pdf_text_fix) replace their broken text, and devanagari_repair's
 rules remove doubled signs and stray symbols.
 """
+import bisect
 import html
 import re
 from dataclasses import dataclass
@@ -62,6 +63,7 @@ class _Block:
     hang: float = 0.0    # first line's offset from them (negative: hanging, as in lists)
     cell: Optional[pymupdf.Rect] = None  # the table cell holding the block: its text stays inside
     lines: int = 1  # lines of text in the original
+    rotate: int = 0  # text turned by 90 (reading upwards), 180 or 270 (downwards) degrees
 
 
 @dataclass
@@ -152,6 +154,7 @@ def _read_blocks(pdf_bytes: bytes, fixes: Dict[str, str]):
             lines = [line for line in lines if not keep_as_is.keep(line.text)]
             paragraphs = _paragraphs(lines, markers, cells, _rulings(page))
             obstacles[page.number] = markers + kept + [_union(p) for p in paragraphs] + _rotated_text(page)
+            blocks += _rotated_blocks(page)
             containers = None  # boxes drawn on the page, read only when needed
             columns: Dict[Tuple[int, int], List[Tuple[_Block, bool]]] = {}  # one-line cells, by column
             for paragraph in paragraphs:
@@ -288,10 +291,12 @@ def _join_row_pieces(lines: List[_Line], blanks: Sequence[Tuple[pymupdf.Rect, fl
             if (last is not None
                     and abs(line.size - last.size) <= last.size * 0.15
                     and not _LIST_MARKER.match(line.text)):
-                if line.ends()[0] - last.ends()[1] <= last.size * 1.6:  # overlapping pieces: one line too
+                # close pieces (overlapping ones too) are one line, unless the gap is a column gutter
+                if (line.ends()[0] - last.ends()[1] <= last.size * 1.6
+                        and not _is_gutter(last.rect.x1, line.rect.x0, last.baseline, last.size, lines)):
                     pieces[pieces.index(last)] = _joined(last, line)
                     continue
-                if typed_gap(last, line):
+                if typed_gap(last, line):  # typed spaces fill the gap: one row of text
                     piece = _joined(last, line)
                     piece.tabbed = True
                     pieces[pieces.index(last)] = piece
@@ -302,6 +307,41 @@ def _join_row_pieces(lines: List[_Line], blanks: Sequence[Tuple[pymupdf.Rect, fl
         joined += pieces
     joined.sort(key=lambda line: (round(line.baseline), line.rect.x0))
     return joined
+
+
+# lines that must end just left of a strip, and start just right of it, for it to be a gutter
+GUTTER_LINES = 4
+# how far above and below a gap other lines are looked at, in font sizes
+GUTTER_REACH = 15
+
+
+def _is_gutter(left: float, right: float, baseline: float, size: float, lines: List[_Line]) -> bool:
+    """The gap between left and right (letters' edges) is a column gutter, not a gap inside one line.
+
+    A line saved in pieces has its gap wherever the tool cut it. A gutter is one empty strip
+    that runs down the page: nearby lines end just left of it and start just right of it,
+    and hardly any cross it (two-column papers, newsletters, tables without rules). The two
+    columns need not share baselines (a 9 pt abstract beside 10 pt body text). Gutters are
+    often narrower than the gap allowed inside a line (a 10 pt paper may leave just 12 pt
+    between columns), so the gap's width alone cannot tell.
+    """
+    if right - left < size * 0.6:
+        return False  # about a word space: always one line
+    middle = (left + right) / 2
+    # lines are sorted by baseline: only the window around this one is looked at
+    first = bisect.bisect_left(lines, baseline - size * GUTTER_REACH, key=lambda line: line.baseline)
+    last = bisect.bisect_right(lines, baseline + size * GUTTER_REACH, key=lambda line: line.baseline)
+    near = [line for line in lines[first:last] if abs(line.size - size) <= size * 0.35]
+    ends = [line.rect.x1 for line in near if line.rect.x1 <= middle and middle - line.rect.x1 < size * 4]
+    starts = [line.rect.x0 for line in near if line.rect.x0 >= middle and line.rect.x0 - middle < size * 4]
+    if len(ends) < GUTTER_LINES or len(starts) < GUTTER_LINES:
+        return False
+    if min(starts) - max(ends) < size * 0.6:
+        return False  # the gaps of the lines around do not leave one strip open
+    # a full-width line or two (a caption, a rule of text) may cross a real gutter; the words
+    # of a single column cross any gap of their own on most rows
+    crossing = sum(1 for line in near if line.rect.x0 < middle < line.rect.x1)
+    return crossing * 3 < min(len(ends), len(starts))
 
 
 def _joined(last: _Line, line: _Line) -> _Line:
@@ -371,6 +411,49 @@ def _span_text(span) -> str:
     if "rupee" in span["font"].lower():
         return span["text"].replace("`", "₹")
     return span["text"]
+
+
+# reading direction of a line -> the turn that writes text that way (insert_htmlbox's rotate)
+_TURNS = {(0, -1): 90, (-1, 0): 180, (0, 1): 270}
+
+
+def _turn(direction) -> Optional[int]:
+    """90, 180 or 270 for text turned a quarter, a half or three quarters; None otherwise
+    (straight text, and slanted text such as a diagonal watermark, which is left as it is)."""
+    x, y = direction
+    for (tx, ty), turn in _TURNS.items():
+        if abs(x - tx) < 0.02 and abs(y - ty) < 0.02:
+            return turn
+    return None
+
+
+def _rotated_blocks(page) -> List[_Block]:
+    """Lines turned by a quarter, a half or three quarters (column headings standing on end,
+    labels along a side), each a block of its own, translated and written the same way round."""
+    blocks = []
+    for raw in page.get_text("rawdict", flags=_TEXT_FLAGS)["blocks"]:
+        for line in raw.get("lines", []):
+            turn = _turn(line["dir"])
+            if turn is None:
+                continue
+            for span in line["spans"]:
+                span["text"] = "".join(char["c"] for char in span["chars"])
+            spans = [span for span in line["spans"] if span["text"].strip()]
+            text = re.sub(r"\s+", " ", "".join(span["text"] for span in line["spans"])).strip()
+            if not spans or not _LETTER.search(text) or keep_as_is.keep(text):
+                continue
+            main = max(spans, key=lambda span: len(span["text"].strip()))
+            color = main["color"]
+            blocks.append(_Block(
+                page=page.number, rect=pymupdf.Rect(line["bbox"]),
+                spans=[pymupdf.Rect(span["bbox"]) for span in spans], text=text, size=main["size"],
+                color=((color >> 16) & 255, (color >> 8) & 255, color & 255),
+                bold=bool(main["flags"] & 16 or _BOLD_FONT.search(main["font"])),
+                italic=bool(main["flags"] & 2 or _ITALIC_FONT.search(main["font"])),
+                serif=bool(_SERIF_FONT.search(main["font"])),
+                align="left", line_height=1.15, lines=1, rotate=turn,
+            ))
+    return blocks
 
 
 def _rotated_text(page) -> List[pymupdf.Rect]:
@@ -727,6 +810,9 @@ def _write(pdf_bytes: bytes, blocks: List[_Block], translations: List[str], obst
             graphics = _graphics(page)
             boxes = []
             for block, _ in items:
+                if block.rotate:  # turned text keeps its own box: the space around it is not measured
+                    boxes.append(pymupdf.Rect(block.rect))
+                    continue
                 rect = _widen(block, others, graphics, page.rect) if block.lines == 1 and block.cell is None else block.rect
                 box = _room(block, bare, others, page.rect, rect)
                 if block.lines == 1 and block.cell is None:
@@ -752,27 +838,33 @@ def _write(pdf_bytes: bytes, blocks: List[_Block], translations: List[str], obst
 def _remove_text(page, blocks: List[_Block]) -> None:
     """Remove the original text of the blocks; then anything of it still there."""
     def redact(rects):
-        for rect, size in rects:
+        for rect, size, turned in rects:
             # the middle band: catches its own letters, not the lines around it. A little wider
             # than the text: broken Devanagari fonts give some vowel signs no width, at the edge.
-            band, reach = rect.height * 0.25, size * 0.25
-            page.add_redact_annot(pymupdf.Rect(rect.x0 - reach, rect.y0 + band, rect.x1 + reach, rect.y1 - band),
-                                  fill=False)
+            # Across a line standing on end (turned 90 or 270 degrees) the band runs the other way.
+            if turned:
+                band, reach = rect.width * 0.25, size * 0.25
+                area = pymupdf.Rect(rect.x0 + band, rect.y0 - reach, rect.x1 - band, rect.y1 + reach)
+            else:
+                band, reach = rect.height * 0.25, size * 0.25
+                area = pymupdf.Rect(rect.x0 - reach, rect.y0 + band, rect.x1 + reach, rect.y1 - band)
+            page.add_redact_annot(area, fill=False)
         page.apply_redactions(
             images=pymupdf.PDF_REDACT_IMAGE_NONE,
             graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
             text=pymupdf.PDF_REDACT_TEXT_REMOVE,
         )
 
-    spans = [(span, block.size) for block in blocks for span in block.spans]
+    spans = [(span, block.size, block.rotate in (90, 270)) for block in blocks for span in block.spans]
     redact(spans)
     leftovers = []
     for word in page.get_text("words"):
         rect = pymupdf.Rect(word[:4])
         middle = pymupdf.Point((rect.x0 + rect.x1) / 2, (rect.y0 + rect.y1) / 2)
-        holder = next((size for span, size in spans if (span + (-1, -1, 1, 1)).contains(middle)), None)
+        holder = next(((size, turned) for span, size, turned in spans
+                       if (span + (-1, -1, 1, 1)).contains(middle)), None)
         if holder is not None:
-            leftovers.append((rect, holder))
+            leftovers.append((rect, *holder))
     if leftovers:
         redact(leftovers)
 
@@ -797,6 +889,14 @@ def _separate(blocks: List[_Block], boxes: List[pymupdf.Rect]) -> List[pymupdf.R
                 if cut is None and grown(other) > 0:
                     k, other = other, k
                     cut = _cut_back(boxes[k], blocks[k], boxes[other])
+                if cut is None:
+                    # the blocks' own text overlapped (a misread layout): give way anyway, the
+                    # smaller block's text is set smaller, never written over the other
+                    k, other = (i, j) if blocks[i].rect.get_area() <= blocks[j].rect.get_area() else (j, i)
+                    cut = _force_apart(boxes[k], boxes[other])
+                    if cut is None:  # the smaller lies wholly inside the larger: the larger gives way
+                        k, other = other, k
+                        cut = _force_apart(boxes[k], boxes[other])
                 if cut is not None:
                     boxes[k] = cut
                     changed = True
@@ -825,6 +925,18 @@ def _cut_back(box: pymupdf.Rect, block: _Block, against: pymupdf.Rect) -> Option
         grow = max(0.0, min(own.x0 - best.x0, best.x1 - own.x1))
         best = pymupdf.Rect(own.x0 - grow, best.y0, own.x1 + grow, best.y1)
     return best
+
+
+def _force_apart(box: pymupdf.Rect, against: pymupdf.Rect) -> Optional[pymupdf.Rect]:
+    """The largest part of box beside, above or below `against` (its own text place or not)."""
+    options = [
+        pymupdf.Rect(box.x0, box.y0, min(box.x1, against.x0), box.y1),
+        pymupdf.Rect(max(box.x0, against.x1), box.y0, box.x1, box.y1),
+        pymupdf.Rect(box.x0, box.y0, box.x1, min(box.y1, against.y0)),
+        pymupdf.Rect(box.x0, max(box.y0, against.y1), box.x1, box.y1),
+    ]
+    options = [o for o in options if o.width >= 2 and o.height >= 2]
+    return max(options, key=lambda o: o.get_area()) if options else None
 
 
 def _pixels(page) -> np.ndarray:
@@ -969,12 +1081,25 @@ def _insert(page, box: pymupdf.Rect, text: str, block: _Block) -> float:
         f"font-weight: {'bold' if block.bold else 'normal'}; font-style: {'italic' if block.italic else 'normal'}; "
         f"padding-left: {max(0.0, block.indent):.1f}px; text-indent: {block.hang:.1f}px; }}"
     )
-    if block.lines == 1 and block.align == "center":
+    if block.lines == 1 and block.align == "center" and not block.rotate:
         # a one-line centred heading or label: a box one line tall, so it shrinks to fit rather
         # than wrapping onto the text below (PyMuPDF shrinks text only to fit a box's height)
         # (plus whatever _lift raised it by)
         lifted = max(0.0, block.rect.y0 - box.y0)
         box = pymupdf.Rect(box.x0, box.y0, box.x1,
                            min(box.y1, box.y0 + max(block.rect.height + lifted, block.size * 1.3)))
-    _spare, scale = page.insert_htmlbox(box, html.escape(text), css=css, scale_low=0, overlay=True)
+    turn = block.rotate
+    spare, scale = page.insert_htmlbox(box, html.escape(text), css=css, scale_low=0, overlay=True, rotate=turn)
+    if spare < 0:
+        # it did not fit at any size and nothing was written: never leave a passage out,
+        # try again plainly (no indents, tight lines), then in a box at least one line tall
+        plain = (f"* {{ margin: 0; padding: 0; }} body {{ font-family: sans-serif; font-size: {block.size:.2f}px; "
+                 f"line-height: 1; color: rgb{block.color}; text-align: left; }}")
+        spare, scale = page.insert_htmlbox(box, html.escape(text), css=plain, scale_low=0, overlay=True, rotate=turn)
+        if spare < 0:
+            tall = pymupdf.Rect(box.x0, box.y0, max(box.x1, box.x0 + block.size * 4),
+                                max(box.y1, box.y0 + block.size * 1.2))
+            spare, scale = page.insert_htmlbox(tall, html.escape(text), css=plain, scale_low=0, overlay=True,
+                                               rotate=turn)
+        return min(scale, 0.0) if spare < 0 else min(scale, CRAMPED_SCALE - 0.01)  # always reported
     return scale  # 1: original size; less: shrunk to fit

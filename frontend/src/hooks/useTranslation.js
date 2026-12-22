@@ -19,7 +19,7 @@ export default function useTranslation({ onFinished } = {}) {
   const [targetLang, setTargetLang] = useState('hi');
   const [status, setStatus] = useState('idle');
   const [error, setError] = useState('');
-  const [result, setResult] = useState(null); // { url, filename, notice, original: { url, filename } }
+  const [result, setResult] = useState(null); // { url, filename, notice, id, original: { url, filename } }
 
   const abortRef = useRef(null); // cancels the translation that is running
 
@@ -67,11 +67,12 @@ export default function useTranslation({ onFinished } = {}) {
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      const { blob, filename, notice } = await translateDocument(file, targetLang, sourceLang, controller.signal);
+      const { blob, filename, notice, id } = await translateDocument(file, targetLang, sourceLang, controller.signal);
       setResult({
         url: URL.createObjectURL(blob),
         filename,
         notice,
+        id, // sent with feedback, so a report comes with the files it is about
         // the uploaded file, shown beside the translation
         original: { url: URL.createObjectURL(file), filename: file.name },
       });

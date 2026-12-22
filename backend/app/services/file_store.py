@@ -1,39 +1,112 @@
-"""Saves original and translated files under FILES_DIR/<translation id>/.
+"""Saves original and translated files, and feedback screenshots.
 
-Files on disk get fixed names (original.pdf, translated.pdf), never the user's file name.
-Paths stored in the database are relative to FILES_DIR, so the data folder can be moved.
+Where: Azure Blob Storage when AZURE_STORAGE_CONNECTION_STRING is set (production: files
+survive redeploys and are shared by every server), otherwise the local folder FILES_DIR
+(development).
+
+Files get fixed names (<translation id>/original.pdf, <translation id>/translated.pdf,
+feedback/<id>.png), never the user's file name. The database stores these relative paths,
+which are the same in both places, so files can be moved from one to the other.
 """
+import logging
 import shutil
 from pathlib import Path
 from typing import Optional
 
 from app.config.settings import settings
 
+logger = logging.getLogger("uvicorn.error")
+
+_container = None  # Blob Storage container client, created on first use
+
+
+def uses_blob_storage() -> bool:
+    return bool(settings.AZURE_STORAGE_CONNECTION_STRING)
+
+
+def describe() -> str:
+    """Where files are kept (for the start-up log; no keys)."""
+    if uses_blob_storage():
+        return f"Azure Blob Storage, container '{settings.AZURE_STORAGE_CONTAINER}'"
+    return f"local folder {settings.FILES_DIR}"
+
+
+def init() -> None:
+    """Make sure the folder or container exists (run at start)."""
+    if uses_blob_storage():
+        _blob_container()
+    else:
+        settings.FILES_DIR.mkdir(parents=True, exist_ok=True)
+
 
 def save(translation_id: str, kind: str, extension: str, data: bytes) -> str:
-    """Save one file and return its path relative to FILES_DIR. kind: 'original' | 'translated'."""
-    folder = settings.FILES_DIR / translation_id
-    folder.mkdir(parents=True, exist_ok=True)
-    relative = f"{translation_id}/{kind}{extension}"
-    (settings.FILES_DIR / relative).write_bytes(data)
-    return relative
+    """Save one file and return its relative path. kind: 'original' | 'translated'."""
+    return save_as(f"{translation_id}/{kind}{extension}", data)
+
+
+def save_as(relative_path: str, data: bytes) -> str:
+    """Save bytes under a relative path such as feedback/<id>.png and return the path."""
+    if not _is_safe(relative_path):
+        raise ValueError(f"Unsafe file path: {relative_path!r}")
+    if uses_blob_storage():
+        _blob_container().upload_blob(relative_path, data, overwrite=True)
+    else:
+        target = settings.FILES_DIR / relative_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    return relative_path
 
 
 def read(relative_path: Optional[str]) -> Optional[bytes]:
-    path = _resolve(relative_path)
-    return path.read_bytes() if path and path.is_file() else None
+    """The file's bytes, or None if it is missing."""
+    if not _is_safe(relative_path):
+        return None
+    if uses_blob_storage():
+        from azure.core.exceptions import ResourceNotFoundError
+        try:
+            return _blob_container().download_blob(relative_path).readall()
+        except ResourceNotFoundError:
+            return None
+    path = settings.FILES_DIR / relative_path
+    return path.read_bytes() if path.is_file() else None
 
 
 def delete_all(translation_id: str) -> None:
-    folder = _resolve(translation_id)
-    if folder and folder.is_dir():
+    """Delete every file of one translation."""
+    if not _is_safe(translation_id):
+        return
+    if uses_blob_storage():
+        container = _blob_container()
+        for blob in container.list_blobs(name_starts_with=f"{translation_id}/"):
+            try:
+                container.delete_blob(blob.name)
+            except Exception:
+                logger.exception("Could not delete %s from Blob Storage", blob.name)
+        return
+    folder = settings.FILES_DIR / translation_id
+    if folder.is_dir():
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def _resolve(relative_path: Optional[str]) -> Optional[Path]:
-    """Absolute path inside FILES_DIR, or None if the path would leave it."""
-    if not relative_path:
-        return None
-    root = settings.FILES_DIR.resolve()
-    path = (root / relative_path).resolve()
-    return path if root in path.parents else None
+def _blob_container():
+    global _container
+    if _container is None:
+        from azure.core.exceptions import ResourceExistsError
+        from azure.storage.blob import BlobServiceClient
+
+        service = BlobServiceClient.from_connection_string(settings.AZURE_STORAGE_CONNECTION_STRING)
+        container = service.get_container_client(settings.AZURE_STORAGE_CONTAINER)
+        try:
+            container.create_container()  # private: no public access
+        except ResourceExistsError:
+            pass
+        _container = container
+    return _container
+
+
+def _is_safe(relative_path: Optional[str]) -> bool:
+    """A plain relative path that cannot reach outside the files area."""
+    if not relative_path or relative_path.startswith(("/", "\\")) or ":" in relative_path:
+        return False
+    parts = Path(relative_path.replace("\\", "/")).parts
+    return all(part not in ("..", ".", "") for part in parts)

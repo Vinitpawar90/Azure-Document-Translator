@@ -4,8 +4,13 @@ Tables
   translations  one row per translation attempt: history + usage & cost
   audit_log     who did what and when (no document content); rows cannot be changed
   settings      prices used to estimate the Azure cost
-  feedback      messages sent with "Send feedback" (screenshot saved under FILES_DIR/feedback)
-  report_*      ready-made views (usage per day/month/language/file type, audit log, feedback)
+  feedback      messages sent with "Send feedback" (screenshot saved as feedback/<id>.png, see file_store),
+                with the translation the user was looking at
+  untranslated_phrases  text each translation left in the original language (quality_check)
+  terms         names and lines never to translate, besides glossary.txt / keep_as_is.txt
+                (term_store: changes take effect within a minute, no restart)
+  report_*      ready-made views (usage per day/month/language/file type, audit log, feedback,
+                untranslated text)
 
 Usage, cost and the audit log are NOT exposed through the API or the UI: they are
 read only by connecting to the database, so access is controlled by its logins.
@@ -46,7 +51,7 @@ CREATE TABLE IF NOT EXISTS translations (
     cost_inr         DOUBLE PRECISION NOT NULL DEFAULT 0,
     duration_ms      INTEGER,
     error_message    TEXT,
-    original_path    TEXT,                -- relative to FILES_DIR
+    original_path    TEXT,                -- file_store path: <id>/original.pdf
     output_path      TEXT,
     files_deleted_at TEXT,                -- set when the saved files are removed
     hidden_at        TEXT                 -- set when removed from history (usage is kept)
@@ -81,11 +86,28 @@ CREATE TABLE IF NOT EXISTS feedback (
     client_id       TEXT,                -- anonymous browser id (becomes user_id with logins)
     message         TEXT NOT NULL,
     page            TEXT,                -- screen the user was on: translate, history, help
-    screenshot_path TEXT,                -- relative to FILES_DIR, NULL if none
+    screenshot_path TEXT,                -- file_store path, NULL if none
     ip_address      TEXT,
     user_agent      TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_feedback_created ON feedback (created_at);
+
+CREATE TABLE IF NOT EXISTS untranslated_phrases (
+    translation_id  TEXT NOT NULL,
+    phrase          TEXT NOT NULL,
+    occurrences     INTEGER NOT NULL,
+    target_language TEXT,
+    created_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_untranslated_created ON untranslated_phrases (created_at);
+
+CREATE TABLE IF NOT EXISTS terms (
+    term       TEXT NOT NULL,
+    kind       TEXT NOT NULL CHECK (kind IN ('name', 'line')),  -- name: kept inside text; line: whole line kept
+    note       TEXT,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (term, kind)
+);
 
 CREATE TABLE IF NOT EXISTS settings (
     key         TEXT PRIMARY KEY,
@@ -117,6 +139,9 @@ SELECT {_TIME}                                 AS time_ist,
        target_language, pages, characters, images,
        ROUND(cost_inr::numeric, 2)             AS cost_inr,
        ROUND(duration_ms / 1000.0, 1)          AS seconds,
+       words, untranslated_words,
+       ROUND(100.0 * untranslated_words / NULLIF(words, 0), 1) AS untranslated_pct,
+       pictures_translated, pictures_skipped,
        error_message, client_id,
        CASE WHEN hidden_at IS NOT NULL THEN 'deleted by user'
             WHEN files_deleted_at IS NOT NULL THEN 'files expired'
@@ -177,11 +202,27 @@ FROM audit_log ORDER BY id DESC;
 
 DROP VIEW IF EXISTS report_feedback;
 CREATE VIEW report_feedback AS
-SELECT {_TIME}                                 AS time_ist,
-       message, page,
-       CASE WHEN screenshot_path IS NULL THEN 'no' ELSE 'yes' END AS has_screenshot,
-       screenshot_path, client_id, ip_address, id
-FROM feedback ORDER BY created_at DESC;
+SELECT {_ist("f.created_at", "YYYY-MM-DD HH24:MI:SS")} AS time_ist,
+       f.message, f.page,
+       CASE WHEN f.screenshot_path IS NULL THEN 'no' ELSE 'yes' END AS has_screenshot,
+       f.screenshot_path,
+       t.original_name, t.target_language,
+       t.original_path, t.output_path,          -- the files the user was looking at (file_store paths)
+       f.translation_id, f.client_id, f.ip_address, f.id
+FROM feedback f LEFT JOIN translations t ON t.id = f.translation_id
+ORDER BY f.created_at DESC;
+
+-- what translations kept in the original language, most widespread first: names to add to the
+-- terms (scripts/terms.py) when they should stay, or faults to look into when they should not
+DROP VIEW IF EXISTS report_untranslated;
+CREATE VIEW report_untranslated AS
+SELECT phrase,
+       COUNT(DISTINCT translation_id)          AS documents,
+       SUM(occurrences)                        AS times,
+       string_agg(DISTINCT target_language, ', ') AS target_languages,
+       {_ist("MAX(created_at)", "YYYY-MM-DD HH24:MI")} AS last_seen_ist
+FROM untranslated_phrases
+GROUP BY phrase ORDER BY documents DESC, times DESC;
 """
 
 # Azure retail prices, Central India, INR, excluding GST (Azure Retail Prices API, Nov 2026)
@@ -194,6 +235,11 @@ DEFAULT_PRICES = {
 # Columns added after the first release: (table, column, definition)
 _ADDED_COLUMNS = [
     ("translations", "scanned_pages", "INTEGER"),
+    ("translations", "words", "INTEGER"),                # words in the translated file (quality_check)
+    ("translations", "untranslated_words", "INTEGER"),   # of them, left in the original language
+    ("translations", "pictures_translated", "INTEGER"),  # pictures inside the file whose text was translated
+    ("translations", "pictures_skipped", "INTEGER"),     # pictures that may hold text but were not read
+    ("feedback", "translation_id", "TEXT"),              # the translation shown when feedback was sent
 ]
 
 
@@ -274,9 +320,7 @@ def is_ready() -> bool:
 
 
 def init_db() -> None:
-    """Create the data folders, tables, report views and default prices (safe to run every start)."""
-    settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    settings.FILES_DIR.mkdir(parents=True, exist_ok=True)
+    """Create the tables, report views and default prices (safe to run every start)."""
     with get_connection() as conn:
         conn.execute(SCHEMA)
         for table, column, definition in _ADDED_COLUMNS:  # bring an older database up to date

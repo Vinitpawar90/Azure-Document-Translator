@@ -5,6 +5,8 @@ python-dotenv>=1.0
 python-multipart>=0.0.18
 # Database: PostgreSQL driver with a connection pool
 psycopg[binary,pool]>=3.2
+# Saved files in production: Azure Blob Storage
+azure-storage-blob>=12.19
 # PDFs and pictures: reading text, drawing the translation (PyMuPDF), images (Pillow)
 Pillow>=10.4
 numpy>=1.26

@@ -8,13 +8,15 @@ around them is, and the line is redrawn in the app's font.)
 Matching: the whole line must equal an entry, ignoring spaces and punctuation; upper and
 lower case count, so a logo's "LIFE" is kept and an ordinary heading "Life" is not.
 
-Edit keep_as_is.txt (one entry per line, # for comments) and restart the backend.
+Entries come from keep_as_is.txt (one per line, # for comments) and the database table
+`terms` (kind 'line'); changes to either take effect within a minute, without a restart.
 """
 import re
 from functools import lru_cache
-from typing import FrozenSet
+from typing import FrozenSet, Tuple
 
 from app.config.settings import BACKEND_DIR
+from app.services import term_store
 
 KEEP_FILE = BACKEND_DIR / "keep_as_is.txt"
 
@@ -25,13 +27,13 @@ def _key(text: str) -> str:
     return _NOT_LETTER.sub("", text)
 
 
-@lru_cache(maxsize=1)
 def entries() -> FrozenSet[str]:
-    try:
-        lines = KEEP_FILE.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return frozenset()
-    keys = {_key(line) for line in lines if line.strip() and not line.strip().startswith("#")}
+    return _keys(term_store.file_lines(KEEP_FILE) + term_store.database_terms("line"))
+
+
+@lru_cache(maxsize=8)
+def _keys(lines: Tuple[str, ...]) -> FrozenSet[str]:
+    keys = {_key(line) for line in lines}
     keys.discard("")
     return frozenset(keys)
 

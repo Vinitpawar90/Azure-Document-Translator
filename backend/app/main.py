@@ -11,7 +11,7 @@ from app.config.settings import settings
 from app.database.db import close_pool, describe, init_db, is_ready
 from app.models.schemas import HealthResponse
 from app.routes import feedback_routes, history_routes, language_routes, translate_routes, usage_routes
-from app.services import ocr
+from app.services import file_store, ocr, term_store
 from app.services.history_service import delete_expired_files
 
 logger = logging.getLogger("uvicorn.error")
@@ -43,6 +43,9 @@ async def lifespan(_app: FastAPI):
 
     init_db()
     logger.info("Database: %s", describe())
+    term_store.enable()  # names and lines kept as they are, from the terms table too
+    file_store.init()
+    logger.info("Files: %s", file_store.describe())
     cleanup = asyncio.create_task(_cleanup_loop())
     yield
     cleanup.cancel()

@@ -7,7 +7,7 @@ from typing import List, Optional
 import requests
 
 from app.config.settings import settings
-from app.services import glossary
+from app.services import glossary, leftover_english
 from app.services.errors import ServiceError, azure_error_message, map_status, require_settings
 
 # Azure limits per request: 1000 array elements and 50,000 characters in total
@@ -16,9 +16,29 @@ MAX_CHARS_PER_REQUEST = 45000
 
 
 def translate_texts(texts: List[str], target_language: str, source_language: Optional[str] = None) -> List[str]:
-    """Translate each text; the result has the same order and length as the input."""
-    require_settings(settings.missing_values(), "Azure Translator")
+    """Translate each text; the result has the same order and length as the input.
 
+    Text Azure leaves in the original language (quoted titles, names of events, words in
+    capitals) is sent again on its own and translated too (leftover_english)."""
+    translations = _translate_all(texts, target_language, source_language)
+    return leftover_english.finish_texts(
+        translations, lambda pieces: _translate_all(pieces, target_language, source_language), target_language)
+
+
+def finish_document(content: bytes, extension: str, target_language: str,
+                    source_language: Optional[str] = None) -> bytes:
+    """A file from Document Translation (Word, PowerPoint, Excel, text, web page), with the
+    text it left in the original language translated. Other files come back unchanged."""
+    def translate(pieces):
+        return _translate_all(pieces, target_language, source_language)
+
+    if extension in leftover_english.OFFICE_PARTS:
+        return leftover_english.finish_office_file(content, extension, translate, target_language)
+    return leftover_english.finish_text_file(content, extension, translate, target_language)
+
+
+def _translate_all(texts: List[str], target_language: str, source_language: Optional[str] = None) -> List[str]:
+    require_settings(settings.missing_values(), "Azure Translator")
     translations: List[str] = []
     for batch in _batches(texts):
         translations.extend(_translate_batch(batch, target_language, source_language))

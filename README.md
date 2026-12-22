@@ -43,6 +43,7 @@ Not supported: OpenDocument files (`.odt`, `.ods`, `.odp`). Save them as Word, E
 2. **Translate** page: drag a file in, or click to choose one.
 3. Choose the language to translate **to**. The language it's **from** can be left on *Detect automatically*.
 4. Click **Translate**, wait, then click **Download**.
+   - The original and the translation open side by side. PDFs, Word files, pictures, text and web pages are shown as they are; PowerPoint slides and Excel sheets are drawn by the app as a close preview (fonts, effects and Excel formatting may differ), so download the file for the exact result.
    - If the app shows a note (for example "Some text was repaired", "This file contained scanned pages" or "Some translated passages were set in a smaller font"), check the result before sharing it.
 5. **History** page: download your earlier translations (original or translated) again, or delete them.
    History is kept per browser. Another browser or computer has its own history.
@@ -52,7 +53,10 @@ Not supported: OpenDocument files (`.odt`, `.ods`, `.odp`). Save them as Word, E
 ## 3. How it works
 
 ### Word, PowerPoint, Excel and text files
-The file is sent to **Azure Translator (Document Translation)**, which translates it and keeps the layout, fonts, tables and pictures.
+The file is sent to **Azure Translator (Document Translation)**, which translates it and keeps the layout, fonts, tables and pictures. Then the app finishes what Azure leaves:
+
+- **Text Azure kept in the original language** (titles in quotes, names of conferences, words in capitals such as "HI" or "TERMS AND CONDITIONS", short forms) is found and sent to Azure again on its own, from the document's language, and once more in small letters if it still comes back unchanged. This also reaches SmartArt, charts, text boxes, Word comments and PowerPoint slide masters. Into English, Hindi or other script left behind is handled the same way. Left as they are: the names and lines to keep (below), e-mail and web addresses, codes mixing letters and digits (policy numbers, Seq2Seq), single letters and Roman numerals ("Plan A", "Part II").
+- **Text inside pictures** (screenshots, diagrams, charts saved as images) is read with Document Intelligence, translated and drawn back into the picture, which keeps its size and transparency. Pictures without text, and icons too small to hold text, are left untouched.
 
 ### PDF files
 The text is translated **where it stands on the page**, so pictures, shapes, lines and backgrounds stay exactly as they were:
@@ -61,13 +65,19 @@ The text is translated **where it stands on the page**, so pictures, shapes, lin
 2. **Read the paragraphs:** each paragraph, heading, bullet point and label is read with its position, size, colour, weight, alignment and indent. In tables with drawn borders, each cell is read on its own, so rows are never merged. On title pages, a sentence broken over several centred lines is translated as one sentence and stays centred. Rows typed with tabs or spaces (a name, then its roll number) stay one row each.
 3. **Repair Hindi/Devanagari text:** many brochures made with design tools store Hindi with a broken font map, so the text reads like "पॉलि6सी" instead of "पॉलिसी". The app fixes these. Lines that are completely unreadable (decorative titles) are re-read from the page picture with Document Intelligence.
 4. **Translate** the paragraphs with Azure Translator.
-5. **Replace the text:** only the original text is removed (the page is then checked again, and anything of it left behind is removed too), and each translation is written into the same box. A one-line heading or label may use empty space beside it; a longer translation may use empty space just below its paragraph (in a table: the rest of its cell). No translation is ever allowed to run into another one. If it still doesn't fit, its font is made smaller, and if it had to be made much smaller the app shows a note.
+5. **Replace the text:** only the original text is removed (the page is then checked again, and anything of it left behind is removed too), and each translation is written into the same box. A one-line heading or label may use empty space beside it; a longer translation may use empty space just below its paragraph (in a table: the rest of its cell). No translation is ever allowed to run into another one. If it still doesn't fit, its font is made smaller, and if it had to be made much smaller the app shows a note. No passage is ever left out.
+6. **Columns:** two-column pages (research papers, newsletters) are recognised from the empty strip between the columns, even a narrow one, so a line of one column is never joined to the line beside it.
+7. **Text standing on end** (column headings turned upright, labels along a side) is translated and written the same way round. Slanted text such as a diagonal "DRAFT" watermark is left as it is.
+8. **English Azure kept** is translated in a second pass, and **text inside the PDF's pictures** is translated, as for Word files above.
 
 ### Names that must not be translated
-Brand and product names listed in **`backend/glossary.txt`** (one per line) are kept exactly as written, in every kind of file. Without it, Translator may turn a name into ordinary words (for example "Bajaj Life" into "बाज लाइफ"). Restart the backend after editing the file.
+Brand and product names listed in **`backend/glossary.txt`** (one per line), or added to the database with `scripts/terms.py add-name`, are kept exactly as written, in every kind of file. Without it, Translator may turn a name into ordinary words (for example "Bajaj Life" into "बाज लाइफ"). **No restart is needed:** changes are picked up within a minute, on every server.
 
 ### Logos and taglines that must stay exactly as they are
-Lines listed in **`backend/keep_as_is.txt`** (one per line) are left completely untouched in PDFs, pictures and scanned pages: not translated, not removed and not redrawn, so a logo keeps its own lettering and colours. It already lists the Bajaj Life logo (`BAJAJ`, `LIFE`, `BAJAJ LIFE`, `LIFE GOALS. DONE.`). A line is kept only when it reads exactly like an entry; spaces and punctuation are ignored, but upper and lower case count, so an ordinary heading "Life" is still translated. Restart the backend after editing the file.
+Lines listed in **`backend/keep_as_is.txt`** (one per line) are left completely untouched in PDFs, pictures and scanned pages: not translated, not removed and not redrawn, so a logo keeps its own lettering and colours. It already lists the Bajaj Life logo (`BAJAJ`, `LIFE`, `BAJAJ LIFE`, `LIFE GOALS. DONE.`). A line is kept only when it reads exactly like an entry; spaces and punctuation are ignored, but upper and lower case count, so an ordinary heading "Life" is still translated. Entries can also be added with `scripts/terms.py add-line`. Changes are picked up within a minute, without a restart.
+
+### Every translation is checked
+Before a translation is returned, the finished file is checked for text left in the original language (English in a Hindi or Marathi translation, or Hindi in an English one). The result is saved with the translation, phrase by phrase, and the user sees a note when a noticeable part was left. The `report_untranslated` view (or `python scripts/terms.py untranslated`) lists the phrases kept most often across **all** users' files, so problems show up before anyone reports them.
 
 ### Pictures and scanned PDF pages
 1. **Document Intelligence** finds each line of text and where it is.
@@ -133,7 +143,7 @@ Next time, you only need `python run.py` (with the venv activated) and `npm run 
 
 ## 5. Where data is stored
 
-Records are kept in a **PostgreSQL** database. Files are kept in a folder, created automatically on first start:
+Records are kept in a **PostgreSQL** database. Files (uploads, translations, feedback screenshots) are kept in **Azure Blob Storage** when `AZURE_STORAGE_CONNECTION_STRING` is set in `.env`; otherwise in a local folder, created automatically on first start:
 
 - `D:\translator-data\` if the computer has a D: drive,
 - otherwise `backend\data\`.
@@ -143,8 +153,8 @@ To use a different folder, set `DATA_DIR` in `.env`.
 | Item | Location |
 | ---- | -------- |
 | Database (PostgreSQL) | the database named in `DATABASE_URL` in `backend\.env` (e.g. `azure_translator`) |
-| Uploaded and translated files | `translator-data\files\<id>\` (deleted after 30 days; the record is kept) |
-| Feedback screenshots | `translator-data\files\feedback\` |
+| Uploaded and translated files | Blob container `translator-files` (or `translator-data\files`), as `<id>/original.pdf` and `<id>/translated.pdf`; deleted after 30 days, the record is kept |
+| Feedback screenshots | same place, as `feedback/<id>.png` |
 
 ### What the database holds
 
@@ -152,7 +162,9 @@ To use a different folder, set `DATA_DIR` in `.env`.
 | ----- | -------- |
 | `translations` | Every translation, successful or failed: file name, type, size, languages, pages, characters, pictures, **estimated cost in ₹**, time taken, error message |
 | `audit_log` | Who did what and when: translate, download, delete, feedback (browser id, IP address). No document content. Entries can't be edited or deleted |
-| `feedback` | Feedback messages: text, page it was sent from, browser id, time, screenshot file |
+| `feedback` | Feedback messages: text, page it was sent from, browser id, time, screenshot file, and the translation that was on screen (its original and translated files) |
+| `untranslated_phrases` | Text each translation left in the original language (from the check of every translation) |
+| `terms` | Names and lines never to translate, besides `glossary.txt` and `keep_as_is.txt` (see `scripts/terms.py`) |
 | `settings` | Prices used for the cost estimate |
 
 **Usage, cost and the audit log are not shown in the app.** Only people with a login to the PostgreSQL database can see them. Users see only their own history, without costs.
@@ -169,15 +181,23 @@ Ready-made reports (times in Indian time):
 | `report_usage_daily` / `report_usage_monthly` | Count, pages, characters and cost per day / month (monthly also with 18% GST) |
 | `report_usage_by_language` / `report_usage_by_file_type` | Usage split by language or file type |
 | `report_audit_log` | The audit trail |
-| `report_feedback` | Feedback messages |
+| `report_feedback` | Feedback messages, with the files of the translation the user was looking at |
+| `report_untranslated` | Phrases translations kept in the original language, most widespread first |
 
-**Backup:** `pg_dump -U postgres -d azure_translator -f translator-backup.sql` for the records, plus a copy of the `translator-data` folder for the files.
+**Backup:** `pg_dump -U postgres -d azure_translator -f translator-backup.sql` for the records. Files in Blob Storage are kept in 3 copies by Azure (turn on soft delete to recover deleted ones); with local storage, copy the `translator-data` folder.
 
 ### Setting up PostgreSQL
 1. Install PostgreSQL and create the database: `CREATE DATABASE azure_translator;` (or let step 3 do it).
 2. In `backend\.env` set `DATABASE_URL=postgresql://postgres:<password>@localhost:5432/azure_translator`.
 3. Moving from the older SQLite version? With the backend stopped, run `python scripts/move_to_postgres.py` from the `backend` folder. It copies everything from `app.db`, checks the counts, then renames `app.db` to `app.db.before-postgres`.
 4. Start the backend: the tables and reports are created on start.
+
+### Setting up Azure Blob Storage (production files)
+1. Azure Portal → **Storage accounts** → Create: region Central India, Standard, ZRS, anonymous access off.
+2. Create a private container `translator-files` (the backend also creates it if missing).
+3. **Access keys** → copy the connection string into `backend\.env` as `AZURE_STORAGE_CONNECTION_STRING` (and on the hosting site, e.g. Render → Environment).
+4. Optional: **Lifecycle management** rule "delete blobs not modified for 30 days".
+5. Moving existing files: run `python scripts/move_files_to_blob.py` from the `backend` folder. It copies `translator-data\files` into the container and checks every file; the local copies are left for you to delete.
 
 ## 6. Cost
 
@@ -195,7 +215,10 @@ Translator makes up about 98% of the bill. The full breakdown, with monthly scen
 ## 7. Limits and known issues
 
 - **Machine translation:** check important documents (legal, policy, customer letters) before sending them.
-- **PDFs keep their layout, but the font changes:** the translation is written in a standard font (Noto for Indian scripts), and a translation much longer than the original gets a smaller font. Text drawn inside pictures (not real text) is not translated on normal PDF pages.
+- **PDFs keep their layout, but the font changes:** the translation is written in a standard font (Noto for Indian scripts), and a translation much longer than the original gets a smaller font.
+- **Text inside pictures** is read with OCR, so check names and numbers in it. Up to 60 pictures are read per file; vector pictures (EMF, WMF, SVG) and GIFs inside Word/PowerPoint files are not. Without Document Intelligence configured, pictures are left untranslated and the user is told.
+- **Every word is translated or written in the target script**, short forms too ("NLP" → "एनएलपी") and people's names ("Hussain" → "हुसेन"). Anything that must stay as written (a product name, a short form your readers know in English) goes on the list of names to keep: `python scripts\terms.py add-name "NLP"`.
+- **Copying text out of a translated PDF:** the page shows Hindi/Marathi correctly, but text copied or searched in it can come out wrong for joined letters (न्य, र्त). The translated Word, PowerPoint and Excel files are not affected.
 - **Pictures and scanned pages** are translated line by line, so a sentence split across lines may read less naturally. Fonts become plain.
 - **No logins yet.** Each browser gets a random id, so history belongs to the browser, not the person. Clearing browser data starts a new history.
 
@@ -206,11 +229,21 @@ Translator makes up about 98% of the bill. The full breakdown, with monthly scen
 | "Azure is not configured" | Check the three `AZURE_TRANSLATOR_*` values in `backend\.env`, then restart the backend |
 | Pictures or scanned PDFs fail | Check `AZURE_DOCINTEL_KEY` and `AZURE_DOCINTEL_ENDPOINT` |
 | 401 / "access denied" from Azure | Wrong key or region; copy them again from **Keys and Endpoint** |
-| A brand name is translated | Add it to `backend\glossary.txt` and restart the backend |
+| A brand name is translated | `python scripts\terms.py add-name "Name"` (or add it to `backend\glossary.txt`); it applies within a minute, no restart |
+| A user reports untranslated or wrong text | See **Handling a user's report** below |
 | "File too large" | Maximum is 10 MB (change `MAX_FILE_SIZE_MB`) and 50 scanned pages |
 | The website opens but nothing works | The backend isn't running: start it with `python run.py` |
 | Backend stops at start with "DATABASE_URL is not set" or a connection error | Check `DATABASE_URL` in `backend\.env`, and that the PostgreSQL service is running (Windows: Services → postgresql-x64-16) |
 | New feedback doesn't appear in pgAdmin | Press Refresh (F5) on the table |
+
+### Handling a user's report
+
+Most reports need no code change:
+
+1. Open `report_feedback`: the message comes with `original_path` and `output_path`, the files of the translation the user was looking at (in Blob Storage or the files folder).
+2. **Text kept in English that should stay** (a product name): `python scripts\terms.py add-name "Name"`. **A logo line**: `add-line`. Live within a minute.
+3. **Text kept in English that should be translated**, or **a layout fault** (overlap, missing text): put the PDF in `backend\tests\samples\`, run `python scripts\check_pdf.py tests\samples` to see it fail, fix the code, and run `python -m pytest tests`. The sample stays in the tests, so the fault cannot come back.
+4. Once a week or so, look at `report_untranslated` (or `python scripts\terms.py untranslated`): phrases many files keep are names to add or faults to fix, found before users report them.
 
 ---
 
@@ -240,6 +273,8 @@ Every request carries an `X-Client-Id` header (a random id kept in the browser's
 requirements.txt                 Python packages
 backend/
   run.py                         starts the server
+  scripts/check_pdf.py           checks PDFs' layout for free (no Azure call)
+  scripts/terms.py               names/lines to keep, and what translations left untranslated
   glossary.txt                   names that must not be translated
   keep_as_is.txt                 logos and taglines left exactly as they are
   .env.example                   settings template (copy to .env)
@@ -253,6 +288,11 @@ backend/
       azure_text_translator.py   Text Translation (PDF text, pictures, scanned pages)
       glossary.py                names kept untranslated (from backend/glossary.txt)
       keep_as_is.py              logos and taglines left untouched (from backend/keep_as_is.txt)
+      term_store.py              names/lines to keep: text files + database table, re-read every minute
+      leftover_english.py        second pass: English Azure left untranslated, in every format
+      embedded_pictures.py       text inside pictures in Word/PowerPoint/Excel files and PDFs
+      quality_check.py           checks every finished translation for text left untranslated
+      layout_check.py            free PDF layout check with stand-in translations (scripts/check_pdf.py)
       azure_docintel_ocr.py      Document Intelligence (OCR)
       ocr.py                     OCR entry point
       pdf_converter.py           PDF checks, hidden-text removal, scanned pages, split/join
@@ -283,7 +323,7 @@ frontend/src/
 
 ### Tests
 
-Layout tests for the PDF and picture translators (tables, lines stored in pieces, headings between rules, centred title pages, crowded pages, borders in pictures). They build their own test files and never call Azure:
+Tests for the PDF and picture translators (tables, lines stored in pieces, two-column pages, text standing on end, headings between rules, centred title pages, crowded pages, borders in pictures), for the second pass on English left untranslated, for text inside pictures in every format, and for the check of every translation. They build their own test files and never call Azure:
 
 ```bash
 cd backend
@@ -292,6 +332,14 @@ python -m pytest tests
 ```
 
 Run them after any change to `pdf_inplace.py` or `image_translator.py`. When a document comes out wrong, add a test that rebuilds its layout, so the fix stays fixed.
+
+Every PDF in `backend/tests/samples/` is also checked on each run (no overlapping text, no passage left out, no original words left behind). To check any PDF by hand, free of charge (stand-in translations, no Azure call):
+
+```bash
+python scripts/check_pdf.py "C:/path/to/file-or-folder"
+```
+
+It writes `<name>.check.pdf` beside each file with every problem outlined in red.
 
 ### Cost calculation (`usage_service.py`)
 - Documents: characters × Document Translation price.

@@ -97,7 +97,13 @@ function App() {
           <Footer onFeedback={() => setFeedbackOpen(true)} />
         </div>
       </div>
-      <FeedbackDialog open={feedbackOpen} page={activeView} onClose={closeFeedback} />
+      <FeedbackDialog
+        open={feedbackOpen}
+        page={activeView}
+        // the translation on screen: its original and translated files go with the feedback
+        translationId={activeView === 'translate' ? translation.result?.id : undefined}
+        onClose={closeFeedback}
+      />
     </div>
   );
 }

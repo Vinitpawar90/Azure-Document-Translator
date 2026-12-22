@@ -44,6 +44,9 @@ class Settings:
     DATABASE_URL: str = os.getenv("DATABASE_URL", "").strip()
 
     # --- Saved files (uploads, translations, feedback screenshots) ---
+    # Azure Blob Storage when the connection string is set; otherwise the local folder below.
+    AZURE_STORAGE_CONNECTION_STRING: str = os.getenv("AZURE_STORAGE_CONNECTION_STRING", "").strip()
+    AZURE_STORAGE_CONTAINER: str = os.getenv("AZURE_STORAGE_CONTAINER", "translator-files").strip() or "translator-files"
     DATA_DIR: Path = Path(os.getenv("DATA_DIR") or _default_data_dir())
     FILES_DIR: Path = DATA_DIR / "files"
     # Saved files are deleted after this many days (0 = keep forever). The history
