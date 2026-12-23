@@ -1,3 +1,4 @@
+import MenuToggle from '../MenuToggle/MenuToggle.jsx';
 import './Sidebar.css';
 
 const NAV_ITEMS = [
@@ -10,8 +11,9 @@ const NAV_ITEMS = [
 /**
  * Desktop: open = full width, closed = narrow strip of icons.
  * Mobile:  open = slides in over the page, closed = hidden.
+ * The menu button sits at the top (on mobile the header has one too, to open it).
  */
-function Sidebar({ open, isMobile, onClose, activeView, onNavigate, onNewTranslation, historyCount }) {
+function Sidebar({ open, isMobile, onClose, onToggle, activeView, onNavigate, onNewTranslation, historyCount }) {
   const collapsed = !open && !isMobile;
   const classes = [
     'sidebar',
@@ -27,6 +29,10 @@ function Sidebar({ open, isMobile, onClose, activeView, onNavigate, onNewTransla
       {isMobile && open && <div className="sidebar__backdrop" onClick={onClose} aria-hidden="true" />}
 
       <aside id="app-sidebar" className={classes} aria-hidden={isMobile && !open ? true : undefined}>
+        <div className="sidebar__top">
+          <MenuToggle open={open} onToggle={onToggle} />
+        </div>
+
         <button
           type="button"
           className="sidebar__new"

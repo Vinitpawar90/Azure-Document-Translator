@@ -7,6 +7,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-md);
+  min-height: 66px; /* same height with the full logo or the badge: no jump when the sidebar toggles */
   padding: var(--space-sm) var(--space-lg) var(--space-sm) var(--space-md);
 }
 
@@ -14,6 +15,17 @@
   display: block;
   height: 50px;
   width: auto;
+}
+
+.header__logo--icon {
+  height: 44px;
+}
+
+.header__partner-logo {
+  display: block;
+  height: 42px;
+  width: auto;
+  margin-left: var(--space-sm);
 }
 
 .header__actions {
@@ -82,10 +94,21 @@
 
 @media (max-width: 600px) {
   .header__inner {
+    gap: var(--space-sm);
+    min-height: 52px;
     padding: var(--space-sm) var(--space-md);
   }
 
   .header__logo {
-    height: 48px;
+    height: 32px;
+  }
+
+  .header__logo--icon {
+    height: 36px;
+  }
+
+  .header__partner-logo {
+    height: 30px;
+    margin-left: 0;
   }
 }

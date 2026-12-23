@@ -1,13 +1,21 @@
 import MenuToggle from '../MenuToggle/MenuToggle.jsx';
-import logo from '../../assets/bajaj-life-logo.webp';
+import logo from '../../assets/drag-n-fly-logo.png';
+import logoIcon from '../../assets/drag-n-fly-icon.png';
+import bajajLogo from '../../assets/bajaj-life-logo.webp';
 import './Header.css';
 
-function Header({ menuOpen, onMenuToggle, onHelp, helpActive }) {
+function Header({ menuOpen, onMenuToggle, showMenuToggle, onHelp, helpActive }) {
   return (
     <header className="header">
       <div className="header__inner">
-        <MenuToggle open={menuOpen} onToggle={onMenuToggle} />
-        <img className="header__logo" src={logo} alt="Bajaj Life" />
+        {/* desktop: the menu button is at the top of the sidebar; mobile: the sidebar is hidden, so it is here */}
+        {showMenuToggle && <MenuToggle open={menuOpen} onToggle={onMenuToggle} />}
+        {/* sidebar open: full logo with the name; closed: the badge only */}
+        <img
+          className={`header__logo${menuOpen ? '' : ' header__logo--icon'}`}
+          src={menuOpen ? logo : logoIcon}
+          alt="Drag-N-Fly Studio"
+        />
 
         <div className="header__actions">
           <button
@@ -37,6 +45,8 @@ function Header({ menuOpen, onMenuToggle, onHelp, helpActive }) {
             </svg>
             <span className="header__badge" />
           </button>
+
+          <img className="header__partner-logo" src={bajajLogo} alt="Bajaj Life" />
         </div>
       </div>
     </header>

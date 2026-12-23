@@ -65,6 +65,7 @@ function App() {
       <Header
         menuOpen={sidebarOpen}
         onMenuToggle={toggleSidebar}
+        showMenuToggle={isMobile}
         onHelp={() => navigate('help')}
         helpActive={activeView === 'help'}
       />
@@ -74,6 +75,7 @@ function App() {
           open={sidebarOpen}
           isMobile={isMobile}
           onClose={() => setMobileOpen(false)}
+          onToggle={toggleSidebar}
           activeView={activeView}
           onNavigate={navigate}
           onNewTranslation={startNewTranslation}

@@ -11,6 +11,11 @@
   transition: width 0.2s ease, padding 0.2s ease, transform 0.25s ease;
 }
 
+.sidebar__top {
+  display: flex;
+  margin-bottom: calc(var(--space-sm) - var(--space-lg)); /* closer to the New translation button */
+}
+
 .sidebar__new {
   display: flex;
   align-items: center;
@@ -113,6 +118,10 @@
 .sidebar--collapsed {
   width: 76px;
   padding: var(--space-lg) var(--space-sm);
+}
+
+.sidebar--collapsed .sidebar__top {
+  justify-content: center;
 }
 
 .sidebar--collapsed .sidebar__text {

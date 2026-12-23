@@ -1,0 +1,46 @@
+# The whole app on one machine:   docker compose up --build
+# Then open http://localhost:8080
+#
+# Azure keys come from backend/.env (never copied into an image).
+# The database here is a local PostgreSQL in a container; DATABASE_URL from .env is replaced.
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: translator
+      POSTGRES_USER: translator
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-translator}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U translator -d translator"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build: .
+    env_file: backend/.env
+    environment:
+      DATABASE_URL: postgresql://translator:${POSTGRES_PASSWORD:-translator}@db:5432/translator
+      FRONTEND_ORIGIN: http://localhost:8080
+    volumes:
+      - files:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build: ./frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  db-data:
+  files:
