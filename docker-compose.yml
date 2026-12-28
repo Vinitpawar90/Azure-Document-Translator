@@ -24,9 +24,7 @@ services:
     build: .
     env_file: backend/.env
     environment:
-      DATABASE_URL: postgresql://postgres:Admin%40123@host.docker.internal:5432/translator
-
-      
+      DATABASE_URL: ${DOCKER_DATABASE_URL}
       FRONTEND_ORIGIN: http://localhost:8080
     volumes:
       - files:/app/data
@@ -40,8 +38,7 @@ services:
     ports:
       - "8080:80"
     depends_on:
-      api:
-        condition: service_healthy   # the website starts once the backend is ready
+      - api
     restart: unless-stopped
 
 volumes:
