@@ -1,4 +1,5 @@
 import MenuToggle from '../MenuToggle/MenuToggle.jsx';
+import SidebarUsage from '../SidebarUsage/SidebarUsage.jsx';
 import './Sidebar.css';
 
 const NAV_ITEMS = [
@@ -13,7 +14,7 @@ const NAV_ITEMS = [
  * Mobile:  open = slides in over the page, closed = hidden.
  * The menu button sits at the top (on mobile the header has one too, to open it).
  */
-function Sidebar({ open, isMobile, onClose, onToggle, activeView, onNavigate, onNewTranslation, historyCount }) {
+function Sidebar({ open, isMobile, onClose, onToggle, activeView, onNavigate, onNewTranslation, historyCount, usage }) {
   const collapsed = !open && !isMobile;
   const classes = [
     'sidebar',
@@ -67,6 +68,8 @@ function Sidebar({ open, isMobile, onClose, onToggle, activeView, onNavigate, on
             );
           })}
         </nav>
+
+        <SidebarUsage usage={usage} collapsed={collapsed} onOpen={() => onNavigate('usage')} />
       </aside>
     </>
   );

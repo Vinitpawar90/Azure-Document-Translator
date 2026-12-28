@@ -7,7 +7,7 @@
   padding: var(--space-lg) var(--space-md);
   background: var(--color-surface);
   border-right: 1px solid var(--color-border);
-  overflow: hidden;
+  overflow: clip; /* not hidden: that would stop the usage card from staying in view */
   transition: width 0.2s ease, padding 0.2s ease, transform 0.25s ease;
 }
 
@@ -148,6 +148,7 @@
   left: 0;
   z-index: 100;
   width: 260px;
+  overflow: hidden auto; /* short screens: the menu scrolls */
   box-shadow: 4px 0 24px rgba(15, 23, 42, 0.15);
   transform: translateX(-105%);
   visibility: hidden;

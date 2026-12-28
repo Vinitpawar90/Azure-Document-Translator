@@ -309,10 +309,10 @@ def get_connection() -> Iterator[psycopg.Connection]:
         yield conn
 
 
-def is_ready() -> bool:
-    """True when the database answers."""
+def is_ready(timeout: float = 3.0) -> bool:
+    """True when the database answers within `timeout` seconds (health checks must not hang)."""
     try:
-        with get_connection() as conn:
+        with _get_pool().connection(timeout=timeout) as conn:
             conn.execute("SELECT 1")
         return True
     except Exception:

@@ -91,15 +91,21 @@ def delete_all(translation_id: str) -> None:
 def _blob_container():
     global _container
     if _container is None:
-        from azure.core.exceptions import ResourceExistsError
+        from azure.core.exceptions import HttpResponseError
         from azure.storage.blob import BlobServiceClient
 
         service = BlobServiceClient.from_connection_string(settings.AZURE_STORAGE_CONNECTION_STRING)
         container = service.get_container_client(settings.AZURE_STORAGE_CONTAINER)
-        try:
-            container.create_container()  # private: no public access
-        except ResourceExistsError:
-            pass
+        # Create the container only when it is missing. Some storage accounts refuse
+        # "create" for a container that is already there with 404 ResourceNotFound instead
+        # of 409 ResourceExists, which used to stop the backend from starting.
+        if not container.exists():
+            try:
+                container.create_container()  # private: no public access
+            except HttpResponseError:
+                # Another process may have just created it; fail only if it is still missing.
+                if not container.exists():
+                    raise
         _container = container
     return _container
 

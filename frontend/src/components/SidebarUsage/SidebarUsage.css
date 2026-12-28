@@ -1,0 +1,94 @@
+/* Bottom of the sidebar; stays in view while a long page scrolls */
+.sidebar-usage {
+  position: sticky;
+  bottom: var(--space-md);
+  margin-top: auto;
+  background: var(--color-surface);
+}
+
+.sidebar-usage__card {
+  --usage-color: var(--color-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 12px var(--space-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: #fff;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  text-align: left;
+  white-space: nowrap;
+  transition: border-color var(--transition);
+}
+
+.sidebar-usage__card:hover {
+  border-color: var(--usage-color);
+}
+
+.sidebar-usage__card--warning {
+  --usage-color: #b45309;
+}
+
+.sidebar-usage__card--full {
+  --usage-color: var(--color-error);
+}
+
+.sidebar-usage__title {
+  font-weight: 600;
+}
+
+.sidebar-usage__track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-border);
+  overflow: hidden;
+}
+
+.sidebar-usage__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--usage-color);
+  transition: width 0.3s ease;
+}
+
+.sidebar-usage__note {
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+}
+
+.sidebar-usage__card--warning .sidebar-usage__note,
+.sidebar-usage__card--full .sidebar-usage__note {
+  color: var(--usage-color);
+  font-weight: 600;
+}
+
+/* Collapsed sidebar: a ring with the percentage */
+.sidebar-usage__card--collapsed {
+  align-items: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.sidebar-usage__ring {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: conic-gradient(var(--usage-color) var(--share), var(--color-border) 0);
+}
+
+.sidebar-usage__ring-text {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--color-surface);
+  font-size: 0.7rem;
+  font-weight: 600;
+}

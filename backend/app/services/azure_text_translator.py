@@ -4,10 +4,8 @@ Docs: https://learn.microsoft.com/azure/ai-services/translator/text-translation/
 """
 from typing import List, Optional
 
-import requests
-
 from app.config.settings import settings
-from app.services import glossary, leftover_english
+from app.services import azure_http, glossary, leftover_english
 from app.services.errors import ServiceError, azure_error_message, map_status, require_settings
 
 # Azure limits per request: 1000 array elements and 50,000 characters in total
@@ -74,16 +72,15 @@ def _translate_batch(texts: List[str], target_language: str, source_language: Op
         "Content-Type": "application/json",
     }
 
-    try:
-        response = requests.post(
-            settings.TEXT_TRANSLATE_URL,
-            params=params,
-            headers=headers,
-            json=[{"Text": text} for text in texts],
-            timeout=60,
-        )
-    except requests.RequestException as exc:
-        raise ServiceError(f"Could not reach Azure Translator: {exc}") from exc
+    response = azure_http.send(
+        "POST",
+        settings.TEXT_TRANSLATE_URL,
+        service="Azure Translator",
+        params=params,
+        headers=headers,
+        json=[{"Text": text} for text in texts],
+        timeout=60,
+    )
 
     if response.status_code != 200:
         raise ServiceError(

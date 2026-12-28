@@ -7,9 +7,8 @@ Docs: https://learn.microsoft.com/azure/ai-services/document-intelligence/prebui
 import time
 from typing import List
 
-import requests
-
 from app.config.settings import settings
+from app.services import azure_http
 from app.services.errors import ServiceError, azure_error_message, map_status, require_settings
 from app.services.ocr_types import TextLine
 
@@ -33,16 +32,16 @@ def _first_page(image_bytes: bytes) -> dict:
     headers = {"Ocp-Apim-Subscription-Key": settings.AZURE_DOCINTEL_KEY}
 
     # 1. Submit the image; Azure answers 202 with a URL to poll for the result
-    try:
-        response = requests.post(
-            f"{settings.AZURE_DOCINTEL_ENDPOINT}/documentintelligence/documentModels/prebuilt-read:analyze",
-            params={"api-version": settings.AZURE_DOCINTEL_API_VERSION, "pages": "1"},
-            headers={**headers, "Content-Type": "application/octet-stream"},
-            data=image_bytes,
-            timeout=60,
-        )
-    except requests.RequestException as exc:
-        raise ServiceError(f"Could not reach {SERVICE}: {exc}") from exc
+    #    (send() waits and tries again while Azure answers 429: the free tier allows few calls a second)
+    response = azure_http.send(
+        "POST",
+        f"{settings.AZURE_DOCINTEL_ENDPOINT}/documentintelligence/documentModels/prebuilt-read:analyze",
+        service=SERVICE,
+        params={"api-version": settings.AZURE_DOCINTEL_API_VERSION, "pages": "1"},
+        headers={**headers, "Content-Type": "application/octet-stream"},
+        data=image_bytes,
+        timeout=60,
+    )
 
     if response.status_code != 202:
         raise ServiceError(azure_error_message(response, SERVICE), status_code=map_status(response.status_code))
@@ -55,10 +54,7 @@ def _first_page(image_bytes: bytes) -> dict:
     deadline = time.monotonic() + POLL_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
         time.sleep(POLL_INTERVAL_SECONDS)
-        try:
-            result = requests.get(operation_url, headers=headers, timeout=30)
-        except requests.RequestException as exc:
-            raise ServiceError(f"Could not reach {SERVICE}: {exc}") from exc
+        result = azure_http.send("GET", operation_url, service=SERVICE, headers=headers, timeout=30)
 
         if result.status_code != 200:
             raise ServiceError(azure_error_message(result, SERVICE), status_code=map_status(result.status_code))

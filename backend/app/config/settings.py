@@ -52,9 +52,9 @@ class Settings:
     # Saved files are deleted after this many days (0 = keep forever). The history
     # record and its usage numbers are kept.
     FILE_RETENTION_DAYS: int = int(os.getenv("FILE_RETENTION_DAYS", "30"))
-    # Pages each browser may translate per month, shown on the Usage page (0 = no limit).
+    # Pages each browser may translate per month, shown in the sidebar and on the Usage page (0 = no limit).
     # Shown only: translations are not blocked when it is reached.
-    MONTHLY_PAGE_LIMIT: int = int(os.getenv("MONTHLY_PAGE_LIMIT", "0"))
+    MONTHLY_PAGE_LIMIT: int = int(os.getenv("MONTHLY_PAGE_LIMIT", "100"))
 
     @staticmethod
     def _missing(values: Dict[str, str]) -> List[str]:

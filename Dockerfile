@@ -11,7 +11,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     DATA_DIR=/app/data \
     PORT=8000 \
-    WEB_CONCURRENCY=1
+    WEB_CONCURRENCY=1 \
+    FORWARDED_ALLOW_IPS="*"
 
 WORKDIR /app
 
@@ -26,14 +27,20 @@ COPY backend/ ./backend/
 RUN useradd --create-home --uid 1000 app \
     && mkdir -p /app/data \
     && chown -R app:app /app
-USER app
+# a number, not a name: hosts that require "not root" (Kubernetes, Azure) can check it
+USER 1000:1000
 
 WORKDIR /app/backend
 EXPOSE 8000
 
+# Healthy = ready to serve: the database answers and Azure is configured (/api/health/ready
+# returns 503 otherwise). /api/health/live is the lighter "process is running" check.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-    CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\", \"8000\")}/api/health', timeout=4)"
+    CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('PORT', '8000') + '/api/health/ready', timeout=4)"]
 
 # One process per container by default: PDF work runs one at a time per process, and
 # picture work needs memory. Scale with more containers, or raise WEB_CONCURRENCY.
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --workers ${WEB_CONCURRENCY} --proxy-headers --forwarded-allow-ips='*'"]
+# Client addresses are taken from the proxy's X-Forwarded-For header (nginx in front).
+# If this port is ever exposed without a proxy, set FORWARDED_ALLOW_IPS to the proxy's
+# address so clients cannot fake their IP (uvicorn reads it from the environment).
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port \"$PORT\" --workers \"$WEB_CONCURRENCY\" --proxy-headers"]

@@ -4,6 +4,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -69,6 +70,31 @@ app.include_router(language_routes.router, prefix="/api")
 app.include_router(history_routes.router, prefix="/api")
 app.include_router(feedback_routes.router, prefix="/api")
 app.include_router(usage_routes.router, prefix="/api")
+
+
+# ---------- health checks ----------
+# /api/health/live   the process is running (no external calls): restart it if this fails
+# /api/health/ready  it can serve: database answers, Azure Translator configured; 503 if not.
+#                    Docker, load balancers and orchestrators send traffic only when it passes.
+# /api/health        the full picture for people (always 200), as before
+
+
+@app.get("/api/health/live")
+def health_live():
+    return {"status": "ok"}
+
+
+@app.get("/api/health/ready")
+def health_ready():
+    checks = {
+        "database": is_ready(),
+        "azure_translator": not settings.missing_values(),
+    }
+    ready = all(checks.values())
+    return JSONResponse(
+        status_code=200 if ready else 503,
+        content={"status": "ready" if ready else "not ready", "checks": checks},
+    )
 
 
 @app.get("/api/health", response_model=HealthResponse)

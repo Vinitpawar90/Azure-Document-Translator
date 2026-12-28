@@ -16,3 +16,7 @@ ENV API_UPSTREAM=http://api:8000
 COPY nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 80
+
+# Healthy = nginx is serving (its own /healthz; the backend has a check of its own)
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]

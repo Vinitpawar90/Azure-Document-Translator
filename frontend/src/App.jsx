@@ -9,6 +9,7 @@ import HelpPage from './pages/HelpPage/HelpPage.jsx';
 import UsagePage from './pages/UsagePage/UsagePage.jsx';
 import useTranslation from './hooks/useTranslation.js';
 import useHistory from './hooks/useHistory.js';
+import useMonthlyUsage from './hooks/useMonthlyUsage.js';
 import useMediaQuery from './hooks/useMediaQuery.js';
 import './App.css';
 
@@ -18,7 +19,13 @@ const SIDEBAR_KEY = 'sidebarOpen';
 function App() {
   const [activeView, setActiveView] = useState('translate');
   const history = useHistory();
-  const translation = useTranslation({ onFinished: history.refresh });
+  const { usage, refresh: refreshUsage } = useMonthlyUsage();
+  const translation = useTranslation({
+    onFinished: () => {
+      history.refresh();
+      refreshUsage();
+    },
+  });
 
   const isMobile = useMediaQuery(MOBILE_QUERY);
   // Desktop remembers expanded/collapsed; mobile always starts closed
@@ -80,6 +87,7 @@ function App() {
           onNavigate={navigate}
           onNewTranslation={startNewTranslation}
           historyCount={history.allTotal}
+          usage={usage}
         />
 
         <div className="app__content">
