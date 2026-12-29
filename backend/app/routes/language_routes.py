@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 
 from app.models.schemas import LanguagesResponse
-from app.services.language_service import get_supported_languages
+from app.services.azure.language_service import get_supported_languages
 
 router = APIRouter(tags=["languages"])
 

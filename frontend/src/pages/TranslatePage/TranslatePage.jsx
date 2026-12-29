@@ -8,18 +8,15 @@ import './TranslatePage.css';
 
 function TranslatePage({ translation: t }) {
   const isLoading = t.status === 'loading';
+  const indianLanguages = t.languages.filter((lang) => lang.code !== 'en').length;
 
   return (
     <div className="translate-view">
       <header className="hero">
-        <p className="hero__eyebrow"></p>
         <h1 className="hero__title">Translate any document, keep its layout</h1>
-        <p className="hero__lead">
-
-        </p>
         <ul className="hero__chips">
           <li className="hero__chip">Layout and fonts kept</li>
-          <li className="hero__chip">12 Indian languages</li>
+          <li className="hero__chip">{indianLanguages ? `${indianLanguages} Indian languages` : 'Indian languages'}</li>
           <li className="hero__chip">Scanned PDFs and photos</li>
         </ul>
       </header>

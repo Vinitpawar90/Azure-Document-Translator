@@ -4,10 +4,10 @@ Docs: https://learn.microsoft.com/azure/ai-services/translator/text-translation/
 """
 from typing import List, Optional
 
-import requests
-
 from app.config.settings import settings
-from app.services import glossary, leftover_english
+from app.services import job
+from app.services.text import glossary, leftover_english
+from app.services.azure.azure_http import send
 from app.services.errors import ServiceError, azure_error_message, map_status, require_settings
 
 # Azure limits per request: 1000 array elements and 50,000 characters in total
@@ -49,11 +49,13 @@ def _batches(texts: List[str]):
     batch: List[str] = []
     chars = 0
     for text in texts:
-        if batch and (len(batch) >= MAX_ITEMS_PER_REQUEST or chars + len(text) > MAX_CHARS_PER_REQUEST):
+        # measured as it may be sent: the markup round glossary names counts towards the limit
+        size = len(glossary.protect(text))
+        if batch and (len(batch) >= MAX_ITEMS_PER_REQUEST or chars + size > MAX_CHARS_PER_REQUEST):
             yield batch
             batch, chars = [], 0
         batch.append(text)
-        chars += len(text)
+        chars += size
     if batch:
         yield batch
 
@@ -74,16 +76,13 @@ def _translate_batch(texts: List[str], target_language: str, source_language: Op
         "Content-Type": "application/json",
     }
 
-    try:
-        response = requests.post(
-            settings.TEXT_TRANSLATE_URL,
-            params=params,
-            headers=headers,
-            json=[{"Text": text} for text in texts],
-            timeout=60,
-        )
-    except requests.RequestException as exc:
-        raise ServiceError(f"Could not reach Azure Translator: {exc}") from exc
+    response = send(
+        "Azure Translator", "POST", settings.TEXT_TRANSLATE_URL,
+        params=params,
+        headers=headers,
+        json=[{"Text": text} for text in texts],
+        timeout=60,
+    )
 
     if response.status_code != 200:
         raise ServiceError(
@@ -91,5 +90,6 @@ def _translate_batch(texts: List[str], target_language: str, source_language: Op
             status_code=map_status(response.status_code),
         )
 
+    job.billed(text_characters=sum(len(text) for text in texts))
     results = [item["translations"][0]["text"] for item in response.json()]
     return [glossary.restore(text) for text in results] if as_html else results

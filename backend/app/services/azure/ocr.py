@@ -5,8 +5,8 @@ Used by image translation and by the fix for unreadable PDF lines.
 from typing import List
 
 from app.config.settings import settings
-from app.services import azure_docintel_ocr
-from app.services.ocr_types import TextLine
+from app.services.azure import azure_docintel_ocr
+from app.services.azure.ocr_types import TextLine
 
 __all__ = ["TextLine", "is_configured", "read_text_lines", "read_words"]
 

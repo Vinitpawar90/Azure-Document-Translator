@@ -53,8 +53,15 @@ class Settings:
     # record and its usage numbers are kept.
     FILE_RETENTION_DAYS: int = int(os.getenv("FILE_RETENTION_DAYS", "30"))
     # Pages each browser may translate per month, shown on the Usage page (0 = no limit).
-    # Shown only: translations are not blocked when it is reached.
+    # Translations are refused once it is reached (services/limits.py).
     MONTHLY_PAGE_LIMIT: int = int(os.getenv("MONTHLY_PAGE_LIMIT", "0"))
+    # Pages the whole server may translate per day, everyone together (0 = no limit).
+    DAILY_PAGE_LIMIT_TOTAL: int = int(os.getenv("DAILY_PAGE_LIMIT_TOTAL", "0"))
+    # Translations started per hour (0 = no limit). An office often shares one address.
+    TRANSLATIONS_PER_HOUR_BROWSER: int = int(os.getenv("TRANSLATIONS_PER_HOUR_BROWSER", "60"))
+    TRANSLATIONS_PER_HOUR_ADDRESS: int = int(os.getenv("TRANSLATIONS_PER_HOUR_ADDRESS", "300"))
+    # Feedback screenshots are deleted after this many days (0 = keep forever).
+    FEEDBACK_RETENTION_DAYS: int = int(os.getenv("FEEDBACK_RETENTION_DAYS", "0"))
 
     @staticmethod
     def _missing(values: Dict[str, str]) -> List[str]:

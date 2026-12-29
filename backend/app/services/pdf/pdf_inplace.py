@@ -25,8 +25,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 import pymupdf
 
-from app.services import keep_as_is
-from app.services.azure_text_translator import translate_texts
+from app.services.text import keep_as_is
+from app.services.azure.azure_text_translator import translate_texts
 from app.utils import devanagari_repair as dev
 from app.utils.locks import MUPDF_LOCK
 
@@ -210,7 +210,7 @@ def _page_lines(page, fixes: Dict[str, str], cells: Sequence[pymupdf.Rect] = ())
             if text in fixes:
                 text, fixed = fixes[text], fixed + 1
             elif cells and _crosses_cells(rect, cells):
-                lines += _split_by_cells(page, rect, spans, main, cells)
+                lines += _split_by_cells(page, rect, main, cells)
                 continue
             band = _text_band(rect, main["origin"][1], main["size"])
             lines.append(_Line(band, main["origin"][1], text, spans, main["size"], _cell_of(rect, cells),
@@ -376,7 +376,7 @@ def _crosses_cells(rect: pymupdf.Rect, cells: Sequence[pymupdf.Rect]) -> bool:
                for cell in cells for x in (cell.x0, cell.x1))
 
 
-def _split_by_cells(page, rect: pymupdf.Rect, spans, main, cells: Sequence[pymupdf.Rect]) -> List[_Line]:
+def _split_by_cells(page, rect: pymupdf.Rect, main, cells: Sequence[pymupdf.Rect]) -> List[_Line]:
     """One line per cell, from the characters of a line that runs across cells."""
     groups: Dict[Optional[int], list] = {}
     raw = page.get_text("rawdict", clip=rect + (-1, -1, 1, 1), flags=_TEXT_FLAGS)
@@ -392,6 +392,8 @@ def _split_by_cells(page, rect: pymupdf.Rect, spans, main, cells: Sequence[pymup
     for cell, chars in groups.items():
         chars.sort(key=lambda item: item[0].x0)
         text = re.sub(r"\s+", " ", "".join(c for _, c, _ in chars)).strip()
+        own = _cell_spans(chars)
+        main = max(own, key=lambda span: len(span["text"]), default=main)
         if "rupee" in main["font"].lower():
             text = text.replace("`", "₹")
         inked = [box for box, c, _ in chars if c.strip()]
@@ -401,9 +403,24 @@ def _split_by_cells(page, rect: pymupdf.Rect, spans, main, cells: Sequence[pymup
         for other in inked[1:]:
             box |= other
         box = _text_band(pymupdf.Rect(box.x0, rect.y0, box.x1, rect.y1), main["origin"][1], main["size"])
-        # spans are kept whole: removing the original text removes every part of the row at once
-        lines.append(_Line(box, main["origin"][1], text, spans, main["size"], cell, _style(main)))
+        lines.append(_Line(box, main["origin"][1], text, own, main["size"], cell, _style(main)))
     return lines
+
+
+def _cell_spans(chars) -> list:
+    """The parts of a row's spans inside one cell, from its (box, character, span) items.
+
+    Only these are removed with the cell's text: a cell of numbers beside it is not
+    translated, so it must stay on the page.
+    """
+    parts: Dict[int, dict] = {}
+    for box, char, span in chars:
+        if not char.strip():
+            continue
+        part = parts.setdefault(id(span), {**span, "text": "", "bbox": pymupdf.Rect(box)})
+        part["text"] += char
+        part["bbox"] |= box
+    return list(parts.values())
 
 
 def _span_text(span) -> str:

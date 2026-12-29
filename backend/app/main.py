@@ -11,8 +11,12 @@ from app.config.settings import settings
 from app.database.db import close_pool, describe, init_db, is_ready
 from app.models.schemas import HealthResponse
 from app.routes import feedback_routes, history_routes, language_routes, translate_routes, usage_routes
-from app.services import file_store, ocr, term_store
-from app.services.history_service import delete_expired_files
+from app.services.azure import ocr
+from app.services.records import file_store
+from app.services.text import term_store
+from app.services.records.feedback_service import delete_expired_screenshots
+from app.services.records.history_service import delete_expired_files, retry_deletions
+from app.utils.body_limit import BodyLimit
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -23,6 +27,8 @@ async def _cleanup_loop():
     """Delete saved files older than FILE_RETENTION_DAYS, now and every 6 hours."""
     while True:
         try:
+            await run_in_threadpool(retry_deletions)
+            await run_in_threadpool(delete_expired_screenshots)
             removed = await run_in_threadpool(delete_expired_files)
             if removed:
                 logger.info("Deleted saved files of %d old translation(s)", removed)
@@ -56,6 +62,8 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="Azure Document Translator", version="1.1.0", lifespan=lifespan)
 
+# the largest upload (a document, or a 5 MB feedback screenshot) and a little for the form
+app.add_middleware(BodyLimit, max_bytes=(max(settings.MAX_FILE_SIZE_MB, 5) + 1) * 1024 * 1024)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.FRONTEND_ORIGIN],

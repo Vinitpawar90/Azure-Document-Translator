@@ -7,6 +7,15 @@ venv/
 # Secrets
 .env
 
+# Databases
+*.db
+*.db-wal
+*.db-shm
+*.db.before-postgres
+
+# Test cache
+.pytest_cache/
+
 # Node
 node_modules/
 dist/

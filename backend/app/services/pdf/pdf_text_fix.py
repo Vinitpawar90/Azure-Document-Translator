@@ -9,6 +9,7 @@ pairs, swapped in for the broken lines before translation (pdf_inplace).
 One OCR call per page that needs it. If OCR is not configured or fails, nothing
 is replaced and the rest of the pipeline works as before.
 """
+import io
 import logging
 import math
 import re
@@ -16,8 +17,9 @@ from dataclasses import dataclass
 from typing import List, Tuple
 
 import pymupdf
+from PIL import Image
 
-from app.services import ocr
+from app.services.azure import ocr
 from app.services.errors import ServiceError
 from app.utils.locks import MUPDF_LOCK
 
@@ -107,7 +109,8 @@ def _find_lines(pdf_bytes: bytes):
 
 
 def _image_width(image: bytes) -> int:
-    return pymupdf.Pixmap(image).width
+    with Image.open(io.BytesIO(image)) as picture:  # Pillow: this runs outside the PyMuPDF lock
+        return picture.width
 
 
 def _assign(boxes, lines):

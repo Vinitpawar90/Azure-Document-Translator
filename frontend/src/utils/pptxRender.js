@@ -347,7 +347,7 @@ class Slide {
       }
       // an empty paragraph still takes a line
       if (!hasText) p.style.minHeight = this.fontSize((num(attr(kid(para, 'endParaRPr'), 'sz'), baseSize * 100) / 100) * shrink * 1.2);
-      p.style.fontSize = this.fontSize((largest || baseSize) * shrink);
+      p.style.fontSize = this.fontSize(largest || baseSize * shrink);
       p.style.lineHeight = '1.15';
       el.appendChild(p);
     }

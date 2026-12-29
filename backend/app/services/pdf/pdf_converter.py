@@ -17,13 +17,33 @@ logger = logging.getLogger("uvicorn.error")
 
 
 def prepare_pdf(pdf_bytes: bytes) -> bytes:
-    """Check the PDF can be opened and remove invisible text. Call before translating.
+    """Check the PDF can be opened, turn rotated pages upright and remove invisible text.
+    Call before translating.
 
     Removing invisible text also strips the hidden OCR layer of "searchable" scans, so
     their pages then count as scanned (and are translated as pictures)."""
     with MUPDF_LOCK:
         _check_pdf(pdf_bytes)
-        return _remove_hidden_text(pdf_bytes)
+        return _remove_hidden_text(_turn_upright(pdf_bytes))
+
+
+def _turn_upright(pdf_bytes: bytes) -> bytes:
+    """Pages stored turned (/Rotate, as landscape pages often are) rewritten without it, looking the same.
+
+    PyMuPDF gives text positions on the page as stored, but pictures of the page as shown. The
+    steps after this compare the two, which only works on pages that are not turned.
+    """
+    with pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc:
+        turned = [page.number for page in doc if page.rotation]
+        for number in turned:
+            page = doc[number]
+            crop, media = page.cropbox, page.mediabox
+            if (crop.width, crop.height) != (media.width, media.height):
+                # remove_rotation drops the crop: make the visible part the whole page first
+                page.set_mediabox(pymupdf.Rect(crop.x0, media.y1 - crop.y1, crop.x1, media.y1 - crop.y0))
+                page = doc.reload_page(page)
+            page.remove_rotation()
+        return doc.tobytes(garbage=3, deflate=True) if turned else pdf_bytes
 
 
 def _check_pdf(pdf_bytes: bytes) -> None:
@@ -135,6 +155,9 @@ def _invisible_text_rects(page, bare_page) -> list:
             for other in spans
         ):
             invisible.append(rect)
+    if len(invisible) == len(spans) and not page.get_images(full=False) and not page.get_drawings():
+        # nothing on the page could be hiding the text: never empty a page on this check alone
+        return []
     return invisible
 
 

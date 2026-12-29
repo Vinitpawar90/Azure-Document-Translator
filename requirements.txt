@@ -1,13 +1,15 @@
-fastapi>=0.115
-uvicorn[standard]>=0.32
-requests>=2.32
-python-dotenv>=1.0
-python-multipart>=0.0.18
+# Exact versions, so every install behaves the same. After changing one (PyMuPDF above all:
+# it lays out the PDFs), run the tests: cd backend && python -m pytest tests
+fastapi==0.168.0
+uvicorn[standard]==0.56.0
+requests==2.34.2
+python-dotenv==1.2.4
+python-multipart==0.0.34
 # Database: PostgreSQL driver with a connection pool
-psycopg[binary,pool]>=3.2
+psycopg[binary,pool]==3.3.10
 # Saved files in production: Azure Blob Storage
-azure-storage-blob>=12.19
+azure-storage-blob==12.31.1
 # PDFs and pictures: reading text, drawing the translation (PyMuPDF), images (Pillow)
-Pillow>=10.4
-numpy>=1.26
-PyMuPDF>=1.24
+Pillow==13.0.0
+numpy==2.5.5
+PyMuPDF==2.2

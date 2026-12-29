@@ -5,7 +5,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.concurrency import run_in_threadpool
 
 from app.config.settings import settings
-from app.services import my_usage_service
+from app.services.records import my_usage_service
 from app.utils.client import client_id_from
 
 router = APIRouter(prefix="/usage", tags=["usage"])

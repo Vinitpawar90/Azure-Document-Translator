@@ -7,7 +7,7 @@ from fastapi.responses import Response
 
 from app.config.settings import settings
 from app.routes.translate_routes import content_disposition
-from app.services import audit_service, file_store, history_service
+from app.services.records import audit_service, file_store, history_service
 from app.utils.client import client_id_from
 from app.utils.file_validator import ALLOWED_TYPES
 

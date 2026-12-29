@@ -17,8 +17,8 @@ import pytest
 from PIL import Image, ImageDraw
 
 from app.routes.translate_routes import Outcome
-from app.services import (embedded_pictures, glossary, keep_as_is, leftover_english as le, quality_check,
-                          term_store)
+from app.services.pictures import embedded_pictures
+from app.services.text import glossary, keep_as_is, leftover_english as le, quality_check, term_store
 
 # ---------- helpers ----------
 

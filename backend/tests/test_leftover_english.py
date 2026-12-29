@@ -5,7 +5,7 @@ Azure is never called: the stand-in "translates" a piece by tagging it [मर�
 import io
 import zipfile
 
-from app.services import leftover_english as le
+from app.services.text import leftover_english as le
 
 # from a real Marathi translation of a research paper: Azure kept these in English
 MARATHI = [

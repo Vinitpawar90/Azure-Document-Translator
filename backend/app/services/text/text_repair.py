@@ -10,15 +10,15 @@ import re
 import zipfile
 from dataclasses import dataclass
 from typing import List, Sequence, Tuple
-from xml.sax.saxutils import escape, unescape
+from xml.sax.saxutils import escape
 
-from app.utils import devanagari_repair as dev
+from app.utils import devanagari_repair as dev, xml_text
 
 # (text element, paragraph end) per format
 _FORMATS = {
-    ".docx": (re.compile(r"(<w:t(?:\s[^>]*)?>)(.*?)(</w:t>)|</w:p>", re.S),
+    ".docx": (re.compile(r"(<w:t(?:\s[^>]*)?(?<!/)>)(.*?)(</w:t>)|</w:p>", re.S),
               re.compile(r"word/(document|header\d*|footer\d*|footnotes|endnotes)\.xml$")),
-    ".pptx": (re.compile(r"(<a:t(?:\s[^>]*)?>)(.*?)(</a:t>)|</a:p>", re.S),
+    ".pptx": (re.compile(r"(<a:t(?:\s[^>]*)?(?<!/)>)(.*?)(</a:t>)|</a:p>", re.S),
               re.compile(r"ppt/(slides/slide|notesSlides/notesSlide)\d+\.xml$")),
 }
 
@@ -75,7 +75,7 @@ def _texts(xml: str, token: "re.Pattern[str]") -> str:
     """All text, one line per paragraph (for measuring damage)."""
     out = []
     for match in token.finditer(xml):
-        out.append(unescape(match.group(2)) if match.group(1) else "\n")
+        out.append(xml_text.decode(match.group(2)) if match.group(1) else "\n")
     return "".join(out)
 
 
@@ -119,14 +119,15 @@ def _repair_xml(xml: str, token: "re.Pattern[str]", patterns=(), damaged: bool =
             fixed = _replace_in_pieces(pieces, patterns, counter) if patterns else list(pieces)
             if damaged:
                 fixed = dev.repair_pieces(fixed)
-            for (start, end), text in zip(spans, fixed):
-                replacements.append((start, end, escape(text)))
+            for (start, end), before, text in zip(spans, pieces, fixed):
+                if text != before:
+                    replacements.append((start, end, escape(text)))
         pieces.clear()
         spans.clear()
 
     for match in token.finditer(xml):
         if match.group(1):
-            pieces.append(unescape(match.group(2)))
+            pieces.append(xml_text.decode(match.group(2)))
             spans.append((match.start(2), match.end(2)))
         else:
             flush()
@@ -138,4 +139,5 @@ def _repair_xml(xml: str, token: "re.Pattern[str]", patterns=(), damaged: bool =
         out.append(text)
         last = end
     out.append(xml[last:])
-    return "".join(out)
+    repaired = "".join(out)
+    return repaired if xml_text.safe_edit(xml, repaired) else xml

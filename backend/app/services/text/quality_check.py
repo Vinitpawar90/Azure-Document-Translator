@@ -21,7 +21,7 @@ from typing import Dict, List, Optional
 
 import pymupdf
 
-from app.services import keep_as_is, leftover_english
+from app.services.text import keep_as_is, leftover_english
 from app.utils.locks import MUPDF_LOCK
 
 logger = logging.getLogger("uvicorn.error")

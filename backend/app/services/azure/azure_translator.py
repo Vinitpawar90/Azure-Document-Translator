@@ -8,7 +8,8 @@ from typing import Optional
 import requests
 
 from app.config.settings import settings
-from app.services import glossary
+from app.services.text import glossary
+from app.services.azure.azure_http import send
 from app.services.errors import ServiceError, azure_error_message, map_status, require_settings
 
 logger = logging.getLogger("uvicorn.error")
@@ -58,7 +59,4 @@ def translate_document(
 
 
 def _post(url, params, headers, files) -> requests.Response:
-    try:
-        return requests.post(url, params=params, headers=headers, files=files, timeout=300)
-    except requests.RequestException as exc:
-        raise ServiceError(f"Could not reach Azure Translator: {exc}") from exc
+    return send("Azure Translator", "POST", url, params=params, headers=headers, files=files, timeout=300)

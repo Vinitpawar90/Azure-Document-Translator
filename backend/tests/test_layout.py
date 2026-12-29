@@ -12,8 +12,9 @@ import pymupdf
 import pytest
 from PIL import Image, ImageDraw
 
-from app.services import image_translator, pdf_inplace
-from app.services.ocr_types import TextLine
+from app.services.pdf import pdf_inplace
+from app.services.pictures import image_translator
+from app.services.azure.ocr_types import TextLine
 
 
 # ---------- helpers ----------
@@ -424,13 +425,13 @@ def test_picture_table_borders_survive():
 @pytest.fixture
 def logo_entries(monkeypatch):
     """keep_as_is.txt replaced by the Bajaj Life logo's lines, whatever the real file holds."""
-    from app.services import keep_as_is
+    from app.services.text import keep_as_is
     entries = frozenset(keep_as_is._key(t) for t in ("BAJAJ", "LIFE", "LIFE GOALS. DONE."))
     monkeypatch.setattr(keep_as_is, "entries", lambda: entries)
 
 
 def test_keep_as_is_matching(logo_entries):
-    from app.services.keep_as_is import keep
+    from app.services.text.keep_as_is import keep
     assert keep("LIFE GOALS. DONE.") and keep("LIFE GOALS.DONE") and keep(" BAJAJ ")
     assert not keep("Life")                      # an ordinary heading is still translated
     assert not keep("LIFE GOALS. DONE. And more")  # only whole lines

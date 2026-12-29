@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from app.services.layout_check import check_pdf
+from app.services.pdf.layout_check import check_pdf
 
 SAMPLES = sorted(p for p in (Path(__file__).parent / "samples").glob("*.pdf") if not p.name.endswith(".check.pdf"))
 

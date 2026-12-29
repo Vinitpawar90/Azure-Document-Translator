@@ -16,10 +16,11 @@ from typing import List, Optional, Tuple
 import numpy as np
 import pymupdf
 from PIL import Image, ImageOps
+from PIL.TiffImagePlugin import AppendingTiffWriter
 
-from app.services import keep_as_is
-from app.services.azure_text_translator import translate_texts
-from app.services.ocr import TextLine, read_text_lines
+from app.services.text import keep_as_is
+from app.services.azure.azure_text_translator import translate_texts
+from app.services.azure.ocr import TextLine, read_text_lines
 from app.services.errors import ServiceError
 from app.utils.locks import MUPDF_LOCK
 
@@ -28,13 +29,14 @@ SAVE_FORMATS = {
     ".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG", ".bmp": "BMP",
     ".tif": "TIFF", ".tiff": "TIFF", ".webp": "WEBP",
 }
-SAVE_OPTIONS = {"JPEG": {"quality": 95}, "WEBP": {"quality": 92}}
+SAVE_OPTIONS = {"JPEG": {"quality": 95}, "WEBP": {"quality": 92}, "TIFF": {"compression": "tiff_deflate"}}
 
 # Formats the OCR services accept as they are; others (WEBP) are sent as PNG
 OCR_FORMATS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 
 # Document Intelligence limits for image dimensions
 MIN_SIDE, MAX_SIDE = 50, 10000
+MAX_TIFF_PAGES = 50  # each page is read with OCR and takes a few seconds
 
 
 def translate_image(
@@ -42,11 +44,16 @@ def translate_image(
     extension: str,
     target_language: str,
     source_language: Optional[str] = None,
-) -> Tuple[bytes, int]:
-    """Return (translated image in the upload's format, characters sent for translation)."""
+) -> Tuple[bytes, int, int]:
+    """Return (translated image in the upload's format, characters sent for translation, pages).
+
+    A TIFF may hold several pages (a scanned or faxed document): each is translated."""
+    if extension in (".tif", ".tiff") and _page_count(image_bytes) > 1:
+        return _translate_tiff_pages(image_bytes, target_language, source_language)
+
     image, was_rotated = _open_image(image_bytes)
     width, height = image.size
-    if min(width, height) < MIN_SIDE or max(width, height) > MAX_SIDE:
+    if not _size_allowed(image):
         raise ServiceError(
             f"Image must be between {MIN_SIDE} and {MAX_SIDE} pixels on each side "
             f"(this one is {width} × {height}).",
@@ -62,7 +69,46 @@ def translate_image(
     result, characters = translate_picture(image, target_language, source_language, ocr_bytes)
     if not characters:
         raise ServiceError("No text to translate was found in this image.", status_code=422)
-    return _encode(result, SAVE_FORMATS[extension]), characters
+    return _encode(result, SAVE_FORMATS[extension]), characters, 1
+
+
+def _translate_tiff_pages(image_bytes: bytes, target_language: str,
+                          source_language: Optional[str]) -> Tuple[bytes, int, int]:
+    """Every page of the TIFF translated, one at a time (whole scans held in memory add up)."""
+    out, characters = io.BytesIO(), 0
+    with Image.open(io.BytesIO(image_bytes)) as original, AppendingTiffWriter(out, True) as pages:
+        count = original.n_frames
+        if count > MAX_TIFF_PAGES:
+            raise ServiceError(f"This TIFF has {count} pages. It can have at most {MAX_TIFF_PAGES}; "
+                               "split it into smaller files and try again.", status_code=413)
+        for number in range(count):
+            try:
+                original.seek(number)
+                page = _upright(original)
+            except Exception as exc:  # Pillow raises several error types for bad images
+                raise ServiceError(f"Page {number + 1} of this image could not be opened. It may be damaged.",
+                                   status_code=400) from exc
+            resolution = original.info.get("dpi")
+            if _size_allowed(page):  # else too small to hold text (a thumbnail) or to be read: kept
+                page, found = translate_picture(page, target_language, source_language)
+                characters += found
+            page.save(pages, "TIFF", **SAVE_OPTIONS["TIFF"], **({"dpi": resolution} if resolution else {}))
+            pages.newFrame()
+    if not characters:
+        raise ServiceError("No text to translate was found in this image.", status_code=422)
+    return out.getvalue(), characters, count
+
+
+def _size_allowed(image: Image.Image) -> bool:
+    return min(image.size) >= MIN_SIDE and max(image.size) <= MAX_SIDE
+
+
+def _page_count(image_bytes: bytes) -> int:
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as image:
+            return getattr(image, "n_frames", 1)
+    except Exception:
+        return 1  # damaged: _open_image tells the user
 
 
 def translate_picture(
@@ -99,17 +145,20 @@ def _open_image(image_bytes: bytes) -> Tuple[Image.Image, bool]:
     try:
         with Image.open(io.BytesIO(image_bytes)) as original:
             original.load()
-            rotated = _has_rotation(original)
-            upright = ImageOps.exif_transpose(original)
-            if upright.mode in ("RGBA", "LA") or "transparency" in upright.info:
-                rgba = upright.convert("RGBA")
-                image = Image.new("RGB", rgba.size, (255, 255, 255))
-                image.paste(rgba, mask=rgba.getchannel("A"))
-            else:
-                image = upright.convert("RGB")
-            return image, rotated
+            return _upright(original), _has_rotation(original)
     except Exception as exc:  # Pillow raises several error types for bad images
         raise ServiceError("This image could not be opened. It may be damaged.", status_code=400) from exc
+
+
+def _upright(original: Image.Image) -> Image.Image:
+    """The picture as RGB on white, turned the way its EXIF orientation says."""
+    upright = ImageOps.exif_transpose(original)
+    if upright.mode in ("RGBA", "LA") or "transparency" in upright.info:
+        rgba = upright.convert("RGBA")
+        image = Image.new("RGB", rgba.size, (255, 255, 255))
+        image.paste(rgba, mask=rgba.getchannel("A"))
+        return image
+    return upright.convert("RGB")
 
 
 def _has_rotation(image: Image.Image) -> bool:

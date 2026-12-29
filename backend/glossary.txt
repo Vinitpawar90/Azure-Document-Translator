@@ -1,5 +1,5 @@
 # Names that must never be translated: one per line. Matching ignores upper/lower case.
-# Restart the backend after editing this file.
+# Changes are picked up within a minute, without a restart.
 Bajaj Life Insurance Limited
 Bajaj Life Insurance
 Bajaj Allianz Life Insurance Company Limited

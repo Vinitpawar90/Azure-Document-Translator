@@ -3,7 +3,7 @@
 Each page is rendered as a picture, Azure AI Document Intelligence reads its lines,
 Azure Translator translates them, and the translation is drawn over the original lines,
 exactly like image translation. The pages are then put back into a PDF of the same page
-sizes. Pages where no text is found are kept as they are.
+sizes. Pages where no text is found, or that could not be read, are kept as they are.
 
 Pages are processed a few at a time in parallel (the waiting is on Azure).
 """
@@ -16,9 +16,10 @@ from typing import List, Optional, Tuple
 import pymupdf
 from PIL import Image
 
-from app.services import ocr
+from app.services import job
+from app.services.azure import ocr
 from app.services.errors import ServiceError
-from app.services.image_translator import translate_picture
+from app.services.pictures.image_translator import translate_picture
 from app.utils.locks import MUPDF_LOCK
 
 logger = logging.getLogger("uvicorn.error")
@@ -35,6 +36,7 @@ class ScannedResult:
     content: bytes      # the translated PDF
     characters: int     # characters sent to Text Translation
     ocr_calls: int      # Document Intelligence calls (one per page)
+    failed_pages: int = 0  # pages that could not be read or translated: the original is kept
 
 
 def check_can_translate(page_count: int) -> None:
@@ -54,23 +56,36 @@ def check_can_translate(page_count: int) -> None:
 
 
 def translate_scanned_pdf(pdf_bytes: bytes, target_language: str,
-                          source_language: Optional[str] = None) -> ScannedResult:
-    """Translate every page of the PDF as a picture."""
+                          source_language: Optional[str] = None, part_of_file: bool = False) -> ScannedResult:
+    """Translate every page of the PDF as a picture.
+
+    part_of_file: the file has other pages too, so pages without text (a photo on the cover)
+    are fine; on their own they mean there is nothing to translate, which is an error."""
     with MUPDF_LOCK, pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc:
         page_count = doc.page_count
     check_can_translate(page_count)
 
+    failures: List[ServiceError] = []
+
     def work(number: int) -> Tuple[Optional[bytes], int]:
         picture = _render(pdf_bytes, number)
-        translated, characters = translate_picture(picture, target_language, source_language)
+        try:
+            translated, characters = translate_picture(picture, target_language, source_language)
+        except ServiceError as exc:  # one page must not lose the others, already paid for
+            logger.warning("Scanned page %d could not be translated: %s", number + 1, exc.message)
+            failures.append(exc)
+            return None, 0
         if not characters:
             return None, 0  # no text on this page: keep the original page
         return _jpeg(translated), characters
 
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        results: List[Tuple[Optional[bytes], int]] = list(pool.map(work, range(page_count)))
+        results: List[Tuple[Optional[bytes], int]] = list(pool.map(job.for_threads(work), range(page_count)))
 
-    if not any(characters for _, characters in results):
+    translated_any = any(characters for _, characters in results)
+    if failures and not translated_any and not part_of_file:
+        raise failures[0]
+    if not translated_any and not part_of_file:
         raise ServiceError("No text was found on the scanned pages of this PDF.", status_code=422)
 
     with MUPDF_LOCK, pymupdf.open(stream=pdf_bytes, filetype="pdf") as source, pymupdf.open() as out:
@@ -85,7 +100,7 @@ def translate_scanned_pdf(pdf_bytes: bytes, target_language: str,
 
     characters = sum(c for _, c in results)
     logger.info("Translated %d scanned page(s) with OCR", page_count)
-    return ScannedResult(content, characters, ocr_calls=page_count)
+    return ScannedResult(content, characters, ocr_calls=page_count, failed_pages=len(failures))
 
 
 def _render(pdf_bytes: bytes, number: int) -> Image.Image:

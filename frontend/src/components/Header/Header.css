@@ -81,17 +81,6 @@
   fill: currentColor;
 }
 
-.header__badge {
-  position: absolute;
-  top: 8px;
-  right: 9px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #f5a623;
-  box-shadow: 0 0 0 2px var(--color-surface);
-}
-
 @media (max-width: 600px) {
   .header__inner {
     gap: var(--space-sm);

@@ -13,11 +13,9 @@ class ServiceError(Exception):
 
 def azure_error_message(response: requests.Response, service: str = "Azure") -> str:
     try:
-        error = response.json().get("error", {})
-        code = error.get("code", response.status_code)
-        message = error.get("message", response.text)
-        return f"{service} error ({code}): {message}"
-    except ValueError:
+        error = response.json()["error"]
+        return f"{service} error ({error.get('code', response.status_code)}): {error.get('message', response.text)}"
+    except (ValueError, KeyError, TypeError, AttributeError):  # not Azure's usual error format
         return f"{service} error ({response.status_code}): {response.text or response.reason}"
 
 

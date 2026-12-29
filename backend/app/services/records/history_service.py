@@ -3,11 +3,11 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 from app.config.settings import settings
 from app.database.db import get_connection, utc_now
-from app.services import file_store
+from app.services.records import file_store
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -58,12 +58,22 @@ def save(translation_id: str, record: TranslationRecord,
         try:
             original_path = file_store.save(translation_id, "original", record.original_type or "", original)
             output_path = file_store.save(translation_id, "translated", record.output_type or "", translated)
-        except OSError:
-            # Out of disk space, etc.: keep the record (usage) without the files
+        except Exception:
+            # Out of disk space, Blob Storage unreachable, etc.: keep the record (usage) without the files
             logger.exception("Could not save files for translation %s", translation_id)
             file_store.delete_all(translation_id)
             original_path = output_path = None
 
+    try:
+        _insert(translation_id, record, output_size, original_path, output_path)
+    except Exception:
+        if original_path or output_path:
+            file_store.delete_all(translation_id)  # no record: nothing would ever clean these up
+        raise
+
+
+def _insert(translation_id: str, record: TranslationRecord, output_size: Optional[int],
+            original_path: Optional[str], output_path: Optional[str]) -> None:
     now = utc_now()
     with get_connection() as conn:
         conn.execute(
@@ -170,8 +180,10 @@ def hide(translation_id: str, client_id: Optional[str]) -> bool:
                WHERE id = %s AND client_id = %s AND hidden_at IS NULL""",
             (now, now, translation_id, client_id),
         ).rowcount
+        if changed:
+            _queue_deletion(conn, [translation_id])
     if changed:
-        file_store.delete_all(translation_id)
+        _delete_files([translation_id])
     return bool(changed)
 
 
@@ -188,8 +200,8 @@ def clear_for_client(client_id: Optional[str]) -> int:
                WHERE client_id = %s AND hidden_at IS NULL""",
             (now, now, client_id),
         )
-    for translation_id in ids:
-        file_store.delete_all(translation_id)
+        _queue_deletion(conn, ids)
+    _delete_files(ids)
     return len(ids)
 
 
@@ -210,9 +222,31 @@ def delete_expired_files() -> int:
                 "UPDATE translations SET files_deleted_at = %s WHERE id = ANY(%s)",
                 (utc_now(), ids),
             )
-    for translation_id in ids:
-        file_store.delete_all(translation_id)
+            _queue_deletion(conn, ids)
+    _delete_files(ids)
     return len(ids)
+
+
+# ---------- deleting files: noted in the database first, so a failed delete is tried again ----------
+
+def _queue_deletion(conn, ids: List[str]) -> None:
+    with conn.cursor() as cursor:
+        cursor.executemany("INSERT INTO pending_deletions (translation_id, created_at) VALUES (%s, %s)"
+                           " ON CONFLICT DO NOTHING", [(translation_id, utc_now()) for translation_id in ids])
+
+
+def _delete_files(ids: List[str]) -> None:
+    deleted = [translation_id for translation_id in ids if file_store.delete_all(translation_id)]
+    if deleted:
+        with get_connection() as conn:
+            conn.execute("DELETE FROM pending_deletions WHERE translation_id = ANY(%s)", (deleted,))
+
+
+def retry_deletions() -> None:
+    """Delete the files that could not be deleted before (storage unreachable, file in use)."""
+    with get_connection() as conn:
+        ids = [row[0] for row in conn.execute("SELECT translation_id FROM pending_deletions")]
+    _delete_files(ids)
 
 
 def _public(row) -> dict:

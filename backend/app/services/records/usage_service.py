@@ -16,8 +16,8 @@ def estimate_cost(document_characters: int = 0, text_characters: int = 0, ocr_ca
                   prices: Optional[Dict[str, float]] = None) -> float:
     """₹ cost, excluding GST.
 
-    document_characters: sent to Document Translation (Word, PDF text pages, ...)
-    text_characters:     sent to Text Translation (text read from images / scanned pages)
+    document_characters: sent to Document Translation (Word, PowerPoint, Excel, text files)
+    text_characters:     sent to Text Translation (PDFs, images, scanned pages, second passes)
     ocr_calls:           Document Intelligence calls (one per image or scanned/damaged page)
     """
     prices = prices or get_prices()

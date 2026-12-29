@@ -33,19 +33,6 @@ function Header({ menuOpen, onMenuToggle, showMenuToggle, onHelp, helpActive }) 
             </svg>
           </button>
 
-          <button
-            type="button"
-            className="header__icon-btn"
-            aria-label="Notifications (new)"
-            title="Notifications"
-          >
-            <svg className="header__icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z" />
-              <path d="M10 20.5a2 2 0 0 0 4 0" />
-            </svg>
-            <span className="header__badge" />
-          </button>
-
           <img className="header__partner-logo" src={bajajLogo} alt="Bajaj Life" />
         </div>
       </div>

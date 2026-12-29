@@ -7,6 +7,7 @@ as a real translation would be, and the result is checked for the faults users h
 - overlap:   two translations written over each other (columns read as one line, ...)
 - missing:   a passage that was not written at all
 - leftover:  original words still on the page (text that was not removed or not translated)
+- lost:      a number of the original that is on neither the page nor in a translated passage
 - cramped:   passages set much smaller than the original to fit (not a fault, but worth a look)
 
 Used by scripts/check_pdf.py (one file, by hand) and tests/test_samples.py (every PDF in
@@ -18,17 +19,18 @@ from typing import Dict, List, Optional, Tuple
 
 import pymupdf
 
-from app.services import pdf_inplace
-from app.services.pdf_converter import prepare_pdf, scanned_pages
+from app.services.pdf import pdf_inplace
+from app.services.pdf.pdf_converter import prepare_pdf, scanned_pages
 
 STAND_IN = "Zqzqz"
+_NUMBER = re.compile(r"\d[\d,.]*\d|\d")
 _WORD = re.compile(r"[^\W\d_]{4,}")  # words of 4+ letters: short ones (a, of, the) are not telling
 
 
 @dataclass
 class Problem:
     page: int        # 1-based, as people count pages
-    kind: str        # overlap | missing | leftover
+    kind: str        # overlap | missing | leftover | lost
     detail: str
     rect: Optional[pymupdf.Rect] = None
 
@@ -104,6 +106,15 @@ def check_pdf(pdf_bytes: bytes, growth: float = 1.5) -> Report:
                     report.problems.append(Problem(page.number + 1, "leftover",
                                                    f"original word still there: {word[4]!r}",
                                                    pymupdf.Rect(word[:4])))
+        with pymupdf.open(stream=prepared, filetype="pdf") as original:
+            for page in original:
+                if page.number in scanned:
+                    continue
+                translated = " ".join(block.text for block in blocks if block.page == page.number)
+                kept = out[page.number].get_text() + translated
+                for number in sorted(set(_NUMBER.findall(page.get_text())) - set(_NUMBER.findall(kept))):
+                    if number not in translated:
+                        report.problems.append(Problem(page.number + 1, "lost", f"number gone: {number!r}"))
         for problem in report.problems:
             if problem.rect is not None:
                 out[problem.page - 1].draw_rect(problem.rect + (-1, -1, 1, 1), color=(1, 0, 0), width=1.2)

@@ -7,6 +7,7 @@ async function readError(response) {
     const data = await response.json();
     return typeof data.detail === 'string' ? data.detail : `Request failed (${response.status})`;
   } catch {
+    if (response.status === 413) return 'The file is too large.';
     return `Request failed (${response.status})`;
   }
 }

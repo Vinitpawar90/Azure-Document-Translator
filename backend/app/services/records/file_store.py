@@ -71,21 +71,40 @@ def read(relative_path: Optional[str]) -> Optional[bytes]:
     return path.read_bytes() if path.is_file() else None
 
 
-def delete_all(translation_id: str) -> None:
-    """Delete every file of one translation."""
+def delete_all(translation_id: str) -> bool:
+    """Delete every file of one translation. False when something could not be deleted (try again later)."""
     if not _is_safe(translation_id):
-        return
-    if uses_blob_storage():
-        container = _blob_container()
-        for blob in container.list_blobs(name_starts_with=f"{translation_id}/"):
-            try:
+        return True
+    try:
+        if uses_blob_storage():
+            container = _blob_container()
+            for blob in container.list_blobs(name_starts_with=f"{translation_id}/"):
                 container.delete_blob(blob.name)
-            except Exception:
-                logger.exception("Could not delete %s from Blob Storage", blob.name)
-        return
-    folder = settings.FILES_DIR / translation_id
-    if folder.is_dir():
-        shutil.rmtree(folder, ignore_errors=True)
+        elif (settings.FILES_DIR / translation_id).is_dir():
+            shutil.rmtree(settings.FILES_DIR / translation_id)
+        return True
+    except Exception:
+        logger.warning("Could not delete the files of %s", translation_id, exc_info=True)
+        return False
+
+
+def delete(relative_path: str) -> bool:
+    """Delete one file. False when it could not be deleted; a file already gone counts as deleted."""
+    if not _is_safe(relative_path):
+        return True
+    try:
+        if uses_blob_storage():
+            from azure.core.exceptions import ResourceNotFoundError
+            try:
+                _blob_container().delete_blob(relative_path)
+            except ResourceNotFoundError:
+                pass
+        else:
+            (settings.FILES_DIR / relative_path).unlink(missing_ok=True)
+        return True
+    except Exception:
+        logger.warning("Could not delete %s", relative_path, exc_info=True)
+        return False
 
 
 def _blob_container():
@@ -96,10 +115,12 @@ def _blob_container():
 
         service = BlobServiceClient.from_connection_string(settings.AZURE_STORAGE_CONNECTION_STRING)
         container = service.get_container_client(settings.AZURE_STORAGE_CONTAINER)
-        try:
-            container.create_container()  # private: no public access
-        except ResourceExistsError:
-            pass
+        # looked for first: asked to create a container that exists, Azure may answer 404, not "exists"
+        if not container.exists():
+            try:
+                container.create_container()  # private: no public access
+            except ResourceExistsError:
+                pass  # another server created it just now
         _container = container
     return _container
 

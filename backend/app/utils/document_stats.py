@@ -17,9 +17,9 @@ from app.utils.locks import MUPDF_LOCK
 CHARS_PER_PAGE = 3000
 
 # Text elements inside Office files
-_DOCX_TEXT = re.compile(rb"<w:t(?:\s[^>]*)?>(.*?)</w:t>", re.S)
-_DRAWING_TEXT = re.compile(rb"<a:t(?:\s[^>]*)?>(.*?)</a:t>", re.S)
-_SHEET_TEXT = re.compile(rb"<t(?:\s[^>]*)?>(.*?)</t>", re.S)
+_DOCX_TEXT = re.compile(rb"<w:t(?:\s[^>]*)?(?<!/)>(.*?)</w:t>", re.S)
+_DRAWING_TEXT = re.compile(rb"<a:t(?:\s[^>]*)?(?<!/)>(.*?)</a:t>", re.S)
+_SHEET_TEXT = re.compile(rb"<t(?:\s[^>]*)?(?<!/)>(.*?)</t>", re.S)
 _XML_ENTITY = re.compile(r"&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);")
 
 _DOCX_PARTS = re.compile(r"word/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml$")

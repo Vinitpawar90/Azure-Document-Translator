@@ -1,4 +1,6 @@
 """Validates uploaded files: extension and size."""
+import io
+import zipfile
 from pathlib import Path
 from typing import Tuple
 
@@ -34,8 +36,25 @@ IMAGE_TYPES = {
     ".webp": "image/webp",
 }
 
-# Azure rejects PDF too, so PDFs are converted to DOCX, translated, and turned back into PDF
+# PDFs are translated in place by the app itself (pdf_inplace, scanned_pdf)
 ALLOWED_TYPES = {**DOCUMENT_TYPES, PDF_EXTENSION: "application/pdf", **IMAGE_TYPES}
+
+
+# Office files are zips: a small one can unpack to gigabytes and use up the server's memory
+MAX_UNPACKED_BYTES = 400 * 1024 * 1024
+
+
+def check_unpacked_size(content: bytes, extension: str) -> None:
+    """Raise HTTPException when an Office file is unreasonably large once unpacked."""
+    if extension not in (".docx", ".xlsx", ".pptx"):
+        return
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            unpacked = sum(item.file_size for item in archive.infolist())
+    except zipfile.BadZipFile:
+        return  # damaged or password-protected: Azure's answer tells the user
+    if unpacked > MAX_UNPACKED_BYTES:
+        raise HTTPException(status_code=413, detail="This file is too large once unpacked. Split it and try again.")
 
 
 def is_image(extension: str) -> bool:

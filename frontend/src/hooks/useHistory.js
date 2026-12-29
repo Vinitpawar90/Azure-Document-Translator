@@ -95,24 +95,28 @@ export default function useHistory() {
 
   const remove = useCallback(
     async (id) => {
+      let failure = '';
       try {
         await deleteHistoryEntry(id);
       } catch (err) {
-        setError(err.message);
+        failure = err.message;
       }
-      refresh();
+      await refresh();
+      if (failure) setError(failure); // after the refresh, which clears the last error
     },
     [refresh]
   );
 
   const clear = useCallback(async () => {
+    let failure = '';
     try {
       await clearHistory();
     } catch (err) {
-      setError(err.message);
+      failure = err.message;
     }
     setPage(0);
-    refresh();
+    await refresh();
+    if (failure) setError(failure);
   }, [refresh]);
 
   return {

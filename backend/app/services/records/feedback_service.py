@@ -1,10 +1,12 @@
 """Stores feedback sent from the app ("Send feedback"). Readable only in the database
 (table feedback, view report_feedback); screenshots are saved as feedback/<id>.png (see file_store)."""
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from app.config.settings import settings
 from app.database.db import get_connection, utc_now
-from app.services import file_store
+from app.services.records import file_store
 
 MAX_MESSAGE_CHARS = 5000
 MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024
@@ -41,3 +43,18 @@ def save(message: str, page: Optional[str], screenshot: Optional[bytes], client_
              translation_id),
         )
     return feedback_id
+
+
+def delete_expired_screenshots() -> None:
+    """Delete screenshots older than FEEDBACK_RETENTION_DAYS (0 = keep). The messages are kept."""
+    days = settings.FEEDBACK_RETENTION_DAYS
+    if days <= 0:
+        return
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with get_connection() as conn:
+        rows = conn.execute("SELECT id, screenshot_path FROM feedback"
+                            " WHERE screenshot_path IS NOT NULL AND created_at < %s", (cutoff,)).fetchall()
+    deleted = [feedback_id for feedback_id, path in rows if file_store.delete(path)]
+    if deleted:
+        with get_connection() as conn:
+            conn.execute("UPDATE feedback SET screenshot_path = NULL WHERE id = ANY(%s)", (deleted,))

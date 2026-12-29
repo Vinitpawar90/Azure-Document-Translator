@@ -4,12 +4,12 @@ from typing import Optional
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 
-from app.services import audit_service, feedback_service
+from app.services.records import audit_service, feedback_service
 from app.utils.client import client_id_from
 
 router = APIRouter(tags=["feedback"])
 
-PAGES = {"translate", "history", "help"}
+PAGES = {"translate", "history", "usage", "help"}
 
 
 @router.post("/feedback", status_code=201)

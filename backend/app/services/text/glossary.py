@@ -12,14 +12,17 @@ Names come from glossary.txt (one per line, # for comments) and the database tab
 """
 import html
 import re
+import unicodedata
 from functools import lru_cache
 from typing import List, Optional, Tuple
 
 from app.config.settings import BACKEND_DIR
-from app.services import term_store
+from app.services.text import term_store
 
 GLOSSARY_FILE = BACKEND_DIR / "glossary.txt"
 
+# stand for the opening and closing tags while a translation is put back into plain text
+_OPEN, _CLOSE = "\ue000", "\ue001"
 _SPAN = re.compile(r"</?span\b[^>]*>", re.I)
 
 
@@ -61,25 +64,29 @@ def protect(text: str) -> str:
 
 def restore(translated_html: str) -> str:
     """Plain text from a translation of protect()'s output. Azure sometimes drops the space
-    next to a protected term ("Platinumसादर"); a term is always a whole word, so put it back."""
-    text = html.unescape(_SPAN.sub("", translated_html))
-    pattern = _loose_pattern()
-    if pattern is None:
-        return text
-    text = pattern.sub(lambda m: (" " if m.start() > 0 and text[m.start() - 1].isalnum() else "") + m.group(), text)
-    return pattern.sub(lambda m: m.group() + (" " if m.end() < len(text) and text[m.end()].isalnum() else ""), text)
+    next to a protected term ("Platinumसादर"); a term is always a whole word, so put it back.
+
+    Only at the marked terms: the same letters inside other words ("AI" in "said") are not terms."""
+    marked = _SPAN.sub(lambda m: _CLOSE if m.group().startswith("</") else _OPEN, translated_html)
+    out: List[str] = []
+    for piece in re.split(f"([{_OPEN}{_CLOSE}])", html.unescape(marked)):
+        if piece == _OPEN:
+            if out and _in_word(out[-1][-1]):
+                out.append(" ")
+        elif piece == _CLOSE:
+            out.append(_CLOSE)
+        elif piece:
+            if out and out[-1] == _CLOSE:
+                out.pop()
+                if out and _in_word(piece[0]) and _in_word(out[-1][-1]):
+                    out.append(" ")
+            out.append(piece)
+    return "".join(piece for piece in out if piece != _CLOSE)
 
 
-def _loose_pattern():
-    """Terms anywhere, even glued to other letters (the case restore() repairs)."""
-    return _anywhere(tuple(terms()))
-
-
-@lru_cache(maxsize=8)
-def _anywhere(found: Tuple[str, ...]) -> Optional["re.Pattern[str]"]:
-    if not found:
-        return None
-    return re.compile("|".join(re.escape(term) for term in found), re.I)
+def _in_word(ch: str) -> bool:
+    """A letter, digit or vowel sign (the signs of Indian scripts are marks, not letters)."""
+    return ch.isalnum() or unicodedata.category(ch).startswith("M")
 
 
 def tsv() -> bytes:

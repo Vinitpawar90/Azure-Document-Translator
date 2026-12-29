@@ -27,9 +27,10 @@ import logging
 import re
 import zipfile
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
-from xml.sax.saxutils import escape, unescape
+from xml.sax.saxutils import escape
 
-from app.services import glossary, keep_as_is
+from app.services.text import glossary, keep_as_is
+from app.utils import xml_text
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -54,7 +55,7 @@ _PUNCTUATION = "\"'“”‘’.,;:!?()[]{}<>«»|/\\-–—…*•·"
 LATIN_SCRIPT_LANGUAGES = {
     "af", "ast", "az", "bs", "ca", "cs", "cy", "da", "de", "en", "eo", "es", "et", "eu", "fi", "fil",
     "fj", "fo", "fr", "fy", "ga", "gd", "gl", "ha", "haw", "hr", "ht", "hu", "id", "ig", "is", "it",
-    "jv", "ku", "kmr", "la", "lb", "lg", "ln", "lt", "lv", "mg", "mi", "ms", "mt", "mww", "nb", "nl",
+    "jv", "ku", "kmr", "la", "lb", "lg", "ln", "lt", "lus", "lv", "mg", "mi", "ms", "mt", "mww", "nb", "nl",
     "nn", "no", "ny", "otq", "pl", "pt", "ro", "ru-latn", "rw", "sk", "sl", "sm", "sn", "so", "sq",
     "sr-latn", "st", "su", "sv", "sw", "tk", "tl", "tn", "to", "tr", "ty", "uz", "vi", "wo", "xh",
     "yo", "yua", "zu",
@@ -234,13 +235,12 @@ def finish_texts(translations: List[str], translate: Translate,
 
 # ---------- Word, PowerPoint and Excel files (translated by Document Translation) ----------
 
-_ENTITIES = {"&quot;": "\"", "&apos;": "'"}  # beside &amp; &lt; &gt;, which unescape knows
-
-# text run, or the end of a paragraph, in each kind of XML
-_WORD_TEXT = re.compile(r"(<w:t(?:\s[^>]*)?>)(.*?)(</w:t>)|</w:p>", re.S)
-_DRAWING_TEXT = re.compile(r"(<a:t(?:\s[^>]*)?>)(.*?)(</a:t>)|</a:p>", re.S)  # slides, shapes, charts, SmartArt
+# text run, or the end of a paragraph, in each kind of XML. (?<!/): an empty run written as
+# <w:t xml:space="preserve" /> has no text and no closing tag of its own
+_WORD_TEXT = re.compile(r"(<w:t(?:\s[^>]*)?(?<!/)>)(.*?)(</w:t>)|</w:p>", re.S)
+_DRAWING_TEXT = re.compile(r"(<a:t(?:\s[^>]*)?(?<!/)>)(.*?)(</a:t>)|</a:p>", re.S)  # slides, shapes, charts, SmartArt
 # Excel writes <t>, Azure's translated files <x:t>: the prefix may be anything
-_CELL_TEXT = re.compile(r"(<(?:\w+:)?t(?:\s[^>]*)?>)(.*?)(</(?:\w+:)?t>)|</(?:\w+:)?si>|</(?:\w+:)?is>", re.S)
+_CELL_TEXT = re.compile(r"(<(?:\w+:)?t(?:\s[^>]*)?(?<!/)>)(.*?)(</(?:\w+:)?t>)|</(?:\w+:)?si>|</(?:\w+:)?is>", re.S)
 # charts and SmartArt keep their text in drawing markup in every format
 _DRAWINGS = r"(?:word|ppt|xl)/(?:charts/chart\d+|diagrams/data\d+|drawings/drawing\d+)\.xml$"
 
@@ -262,7 +262,7 @@ def _paragraphs(xml: str, token) -> List[List[Tuple[int, int, str]]]:
     paragraphs, current = [], []
     for match in token.finditer(xml):
         if match.group(1):
-            current.append((match.start(2), match.end(2), unescape(match.group(2), _ENTITIES)))
+            current.append((match.start(2), match.end(2), xml_text.decode(match.group(2))))
         elif current:
             paragraphs.append(current)
             current = []
@@ -333,7 +333,11 @@ def finish_office_file(content: bytes, extension: str, translate: Translate,
                     out += [x[last:start], new]
                     last = end
                 out.append(x[last:])
-                changed[name] = "".join(out)
+                edited = "".join(out)
+                if xml_text.safe_edit(x, edited):
+                    changed[name] = edited
+                else:
+                    logger.warning("Leftover text in %s kept: replacing it would break the file", name)
         if not changed:
             return content
 
@@ -379,6 +383,33 @@ def text_file_texts(content: bytes, extension: str) -> List[str]:
     return text.splitlines()
 
 
+def _table_cells(text: str, extension: str) -> List[Tuple[int, int, str]]:
+    """(start, end, value) of each cell of a CSV or TSV file."""
+    first = text.split("\n", 1)[0]
+    mark = "\t" if extension == ".tsv" else max(",;\t", key=first.count)
+    cell = re.compile(rf'"(?:[^"]|"")*"(?=[{mark}\r\n]|$)|[^{mark}\r\n]+')
+    found = []
+    for match in cell.finditer(text):
+        raw = match.group()
+        quoted = len(raw) > 1 and raw[0] == raw[-1] == '"'
+        found.append((match.start(), match.end(), raw[1:-1].replace('""', '"') if quoted else raw))
+    return found
+
+
+def _finish_table(text: str, extension: str, translate: Translate, target_language: Optional[str]) -> str:
+    """Cell by cell, so a comma or a quote in a translation never starts a new column."""
+    cells = _table_cells(text, extension)
+    fixed = finish_texts([value for _, _, value in cells], translate, target_language)
+    out, last = [], 0
+    for (start, end, value), new in zip(cells, fixed):
+        if new != value:
+            if text[start] == '"' or re.search(r'[",;\t\r\n]', new):
+                new = '"' + new.replace('"', '""') + '"'
+            out += [text[last:start], new]
+            last = end
+    return "".join(out) + text[last:]
+
+
 def finish_text_file(content: bytes, extension: str, translate: Translate,
                      target_language: Optional[str] = None) -> bytes:
     """The translated text file, with the text Azure left in the original language translated."""
@@ -396,6 +427,8 @@ def finish_text_file(content: bytes, extension: str, translate: Translate,
                     last = end
             out.append(text[last:])
             result = "".join(out)
+        elif extension in (".csv", ".tsv"):
+            result = _finish_table(text, extension, translate, target_language)
         else:
             lines = text.split("\n")
             result = "\n".join(finish_texts(lines, translate, target_language))

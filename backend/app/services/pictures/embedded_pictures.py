@@ -10,21 +10,23 @@ transparency, and one shown many times is translated once.
 Pictures with no text are left exactly as they are. Pictures too small to hold readable
 text (icons, bullets, lines) are not sent to OCR at all. Without Document Intelligence in
 backend/.env, pictures are left untranslated and the user is told. A picture that fails is
-kept as it was: this never makes a translation fail.
+kept as it was and the user is told: this never makes a translation fail.
 """
 import io
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from functools import partial
 from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 import pymupdf
 from PIL import Image
 
-from app.services import ocr
-from app.services.image_translator import translate_picture
+from app.services import job
+from app.services.azure import ocr
+from app.services.pictures.image_translator import translate_picture
 from app.utils.locks import MUPDF_LOCK
 
 logger = logging.getLogger("uvicorn.error")
@@ -48,6 +50,7 @@ class PictureResult:
     translated: int = 0      # pictures with text, translated
     characters: int = 0      # characters sent to Text Translation
     ocr_calls: int = 0       # pictures read with OCR (each one is paid)
+    failed: int = 0          # pictures that could not be read or translated, kept as they were
     skipped: int = 0         # pictures that may hold text but were not read (no OCR set up, or over the limit)
 
 
@@ -73,8 +76,7 @@ def _with_alpha(original: Image.Image, translated: Image.Image, alpha: Optional[
     return result
 
 
-def _readable(image: Image.Image) -> bool:
-    width, height = image.size
+def _readable(width: int, height: int) -> bool:
     return min(width, height) >= MIN_PIXELS and max(width, height) <= MAX_PIXELS
 
 
@@ -88,19 +90,42 @@ def _translate_one(image: Image.Image, target_language: str, source_language: Op
     return _with_alpha(flat, translated, alpha), characters
 
 
-def _run_all(jobs: Dict[str, Image.Image], target_language: str, source_language: Optional[str]
-             ) -> Dict[str, Tuple[Optional[Image.Image], int]]:
-    """Translate each picture (several at a time); a failed one comes back as (None, 0)."""
-    def work(item):
-        key, image = item
+@dataclass
+class _Done:
+    """What became of one picture."""
+    data: Optional[bytes] = None  # the translated picture; None: keep the original
+    characters: int = 0
+    read: bool = False
+    failed: bool = False
+
+
+def _run_all(jobs: Dict[str, Callable[[], Optional[Image.Image]]], fmt: Callable[[str, Image.Image], str],
+             target_language: str, source_language: Optional[str]) -> Dict[str, _Done]:
+    """Translate each picture, several at a time. jobs open their picture only when it is its
+    turn, and fmt names the format to save it in, so few pictures are in memory at once."""
+    def work(key: str, load) -> _Done:
+        done = _Done()
         try:
-            return key, _translate_one(image, target_language, source_language)
+            image = load()
+            if image is None:
+                return done
+            done.read = True
+            translated, done.characters = _translate_one(image, target_language, source_language)
+            if translated is not None:
+                done.data = _encode(translated, fmt(key, translated))
         except Exception:
             logger.warning("Could not translate the text in picture %s; keeping it as it was", key, exc_info=True)
-            return key, (None, 0)
+            return _Done(read=done.read, failed=True)
+        return done
 
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        return dict(pool.map(work, jobs.items()))
+        return dict(zip(jobs, pool.map(job.for_threads(work), jobs.keys(), jobs.values())))
+
+
+def _largest(sizes: Dict[str, Tuple[int, int]], result: PictureResult) -> List[str]:
+    """The pictures to read: the largest are the likeliest to hold text. The rest count as skipped."""
+    result.skipped = max(0, len(sizes) - MAX_PICTURES)
+    return sorted(sizes, key=lambda key: -(sizes[key][0] * sizes[key][1]))[:MAX_PICTURES]
 
 
 def _encode(image: Image.Image, fmt: str) -> bytes:
@@ -125,38 +150,39 @@ def translate_office_pictures(content: bytes, extension: str, target_language: s
         archive = zipfile.ZipFile(io.BytesIO(content))
     except zipfile.BadZipFile:
         return PictureResult(content)
-    names = [name for name in archive.namelist() if _OFFICE_MEDIA.match(name)]
-    pictures: Dict[str, Image.Image] = {}
-    for name in names:
+    sizes: Dict[str, Tuple[int, int]] = {}
+    for name in archive.namelist():
+        if not _OFFICE_MEDIA.match(name):
+            continue
         try:
-            with Image.open(io.BytesIO(archive.read(name))) as picture:
-                picture.load()
-                if _readable(picture):
-                    pictures[name] = picture.copy()
+            with Image.open(io.BytesIO(archive.read(name))) as picture:  # reads the size only
+                if _readable(*picture.size):
+                    sizes[name] = picture.size
         except Exception:
             continue  # not a picture Pillow can open (a broken or unusual file): left as it is
     result = PictureResult(content)
-    if not pictures:
+    if not sizes:
         return result
     if not ocr.is_configured():
-        result.skipped = len(pictures)
+        result.skipped = len(sizes)
         return result
-    if len(pictures) > MAX_PICTURES:
-        # the largest pictures are the likeliest to hold text
-        keep = sorted(pictures, key=lambda n: -(pictures[n].size[0] * pictures[n].size[1]))[:MAX_PICTURES]
-        result.skipped = len(pictures) - MAX_PICTURES
-        pictures = {name: pictures[name] for name in keep}
 
-    done = _run_all(pictures, target_language, source_language)
-    result.ocr_calls = len(pictures)
+    def load(name: str) -> Image.Image:
+        picture = Image.open(io.BytesIO(archive.read(name)))
+        picture.load()
+        return picture
+
+    jobs = {name: partial(load, name) for name in _largest(sizes, result)}
+    done = _run_all(jobs, lambda name, _: _SAVE_FORMAT[name.rsplit(".", 1)[1].lower()],
+                    target_language, source_language)
     replaced = {}
-    for name, (image, characters) in done.items():
-        if image is None:
-            continue
-        fmt = _SAVE_FORMAT[name.rsplit(".", 1)[1].lower()]
-        replaced[name] = _encode(image, fmt)
-        result.translated += 1
-        result.characters += characters
+    for name, picture in done.items():
+        result.ocr_calls += picture.read
+        result.failed += picture.failed
+        if picture.data is not None:
+            replaced[name] = picture.data
+            result.translated += 1
+            result.characters += picture.characters
     if not replaced:
         return result
 
@@ -196,53 +222,54 @@ def translate_pdf_pictures(pdf_bytes: bytes, target_language: str,
     with MUPDF_LOCK:
         doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
         try:
-            pictures: Dict[str, Image.Image] = {}
+            sizes: Dict[str, Tuple[int, int]] = {}
             for page in doc:
                 if keep_pages(page.number):
                     continue
                 for info in page.get_image_info(xrefs=True):
                     xref, box = info.get("xref") or 0, pymupdf.Rect(info["bbox"])
                     key = str(xref)
-                    if not xref or key in pictures or min(box.width, box.height) < MIN_SHOWN_POINTS:
+                    if not xref or key in sizes or min(box.width, box.height) < MIN_SHOWN_POINTS:
                         continue
-                    picture = _pdf_picture(doc, xref)
-                    if picture is not None and _readable(picture):
-                        pictures[key] = picture
+                    if _readable(info["width"], info["height"]):
+                        sizes[key] = (info["width"], info["height"])
         finally:
             doc.close()
-    if not pictures:
+    if not sizes:
         return result
     if not ocr.is_configured():
-        result.skipped = len(pictures)
+        result.skipped = len(sizes)
         return result
-    if len(pictures) > MAX_PICTURES:
-        keep = sorted(pictures, key=lambda k: -(pictures[k].size[0] * pictures[k].size[1]))[:MAX_PICTURES]
-        result.skipped = len(pictures) - MAX_PICTURES
-        pictures = {key: pictures[key] for key in keep}
 
-    done = _run_all(pictures, target_language, source_language)
-    result.ocr_calls = len(pictures)
-    changed = {key: value for key, value in done.items() if value[0] is not None}
+    def load(key: str) -> Optional[Image.Image]:
+        with MUPDF_LOCK, pymupdf.open(stream=pdf_bytes, filetype="pdf") as source:
+            return _pdf_picture(source, int(key))
+
+    jobs = {key: partial(load, key) for key in _largest(sizes, result)}
+    done = _run_all(jobs, lambda _, image: "JPEG" if image.mode == "RGB" else "PNG", target_language, source_language)
+    result.ocr_calls = sum(picture.read for picture in done.values())
+    result.failed = sum(picture.failed for picture in done.values())
+    changed = {key: picture for key, picture in done.items() if picture.data is not None}
     if not changed:
         return result
 
     with MUPDF_LOCK:
         doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
         try:
-            for key, (image, characters) in changed.items():
+            for key, picture in changed.items():
                 xref = int(key)
                 page = next((p for p in doc if any(i.get("xref") == xref for i in p.get_image_info(xrefs=True))),
                             None)
                 if page is None:
                     continue
-                fmt = "PNG" if image.mode in ("RGBA", "LA") or image.mode == "L" else "JPEG"
                 try:
-                    page.replace_image(xref, stream=_encode(image, fmt))  # every page showing it changes
+                    page.replace_image(xref, stream=picture.data)  # every page showing it changes
                 except Exception:
                     logger.warning("Could not put translated picture %s back into the PDF", key, exc_info=True)
+                    result.failed += 1
                     continue
                 result.translated += 1
-                result.characters += characters
+                result.characters += picture.characters
             if result.translated:
                 result.content = doc.tobytes(garbage=3, deflate=True)
         finally:

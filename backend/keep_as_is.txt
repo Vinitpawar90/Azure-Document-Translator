@@ -8,7 +8,7 @@
 #
 # Applies to PDFs, pictures and scanned pages. (Word, PowerPoint and Excel files are
 # translated by Azure as a whole; names that must not be translated go in glossary.txt.)
-# Restart the backend after editing this file.
+# Changes are picked up within a minute, without a restart.
 
 # Bajaj Life logo
 BAJAJ

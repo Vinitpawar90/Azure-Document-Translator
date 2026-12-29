@@ -16,7 +16,7 @@ from functools import lru_cache
 from typing import FrozenSet, Tuple
 
 from app.config.settings import BACKEND_DIR
-from app.services import term_store
+from app.services.text import term_store
 
 KEEP_FILE = BACKEND_DIR / "keep_as_is.txt"
 

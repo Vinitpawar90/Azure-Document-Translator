@@ -11,15 +11,6 @@
   text-align: center;
 }
 
-.hero__eyebrow {
-  margin: 0 0 var(--space-sm);
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: #9a6a12;
-}
-
 .hero__title {
   margin: 0 0 var(--space-sm);
   font-family: Georgia, 'Times New Roman', serif;
@@ -28,14 +19,6 @@
   line-height: 1.15;
   letter-spacing: -0.01em;
   color: #374250;
-}
-
-.hero__lead {
-  max-width: 660px;
-  margin: 0 auto var(--space-lg);
-  font-size: 1.05rem;
-  line-height: 1.6;
-  color: var(--color-text-muted);
 }
 
 .hero__chips {

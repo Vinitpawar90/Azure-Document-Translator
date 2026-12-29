@@ -64,6 +64,16 @@ function HistoryItem({ entry, sourceName, targetName, onDownload, onDelete, onRu
             Download
           </button>
         )}
+        {entry.original_available && (
+          <button
+            type="button"
+            className="history-row__link"
+            onClick={() => onDownload(entry, 'original')}
+            title={`Download the original, ${entry.original_name}`}
+          >
+            Original
+          </button>
+        )}
         {status === 'failed' && (
           <button type="button" className="history-row__link" onClick={onRunAgain} title="Upload the file again">
             Retry

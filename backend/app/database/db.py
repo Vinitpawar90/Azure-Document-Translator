@@ -9,6 +9,7 @@ Tables
   untranslated_phrases  text each translation left in the original language (quality_check)
   terms         names and lines never to translate, besides glossary.txt / keep_as_is.txt
                 (term_store: changes take effect within a minute, no restart)
+  pending_deletions  saved files still to be deleted (history_service)
   report_*      ready-made views (usage per day/month/language/file type, audit log, feedback,
                 untranslated text)
 
@@ -18,6 +19,7 @@ read only by connecting to the database, so access is controlled by its logins.
 Times are stored as UTC text in ISO 8601 (2026-12-21T10:30:00Z), as the API returns them.
 """
 import logging
+import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Iterator, Optional
@@ -85,7 +87,7 @@ CREATE TABLE IF NOT EXISTS feedback (
     created_at      TEXT NOT NULL,       -- UTC, ISO 8601
     client_id       TEXT,                -- anonymous browser id (becomes user_id with logins)
     message         TEXT NOT NULL,
-    page            TEXT,                -- screen the user was on: translate, history, help
+    page            TEXT,                -- screen the user was on: translate, history, usage, help
     screenshot_path TEXT,                -- file_store path, NULL if none
     ip_address      TEXT,
     user_agent      TEXT
@@ -107,6 +109,12 @@ CREATE TABLE IF NOT EXISTS terms (
     note       TEXT,
     created_at TEXT NOT NULL,
     PRIMARY KEY (term, kind)
+);
+
+-- translations whose saved files are to be deleted: emptied once they really are
+CREATE TABLE IF NOT EXISTS pending_deletions (
+    translation_id TEXT PRIMARY KEY,
+    created_at     TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS settings (
@@ -273,21 +281,24 @@ class DatabaseNotConfigured(RuntimeError):
 
 
 _pool: Optional[ConnectionPool] = None
+_pool_lock = threading.Lock()
 
 
 def _get_pool() -> ConnectionPool:
     global _pool
-    if _pool is None:
-        if not settings.DATABASE_URL or "your-" in settings.DATABASE_URL:
-            raise DatabaseNotConfigured("DATABASE_URL is not set in backend/.env")
-        _pool = ConnectionPool(
-            settings.DATABASE_URL,
-            min_size=1,
-            max_size=10,
-            kwargs={"row_factory": _row_factory},
-            open=True,
-            name="translator",
-        )
+    with _pool_lock:
+        if _pool is None:
+            if not settings.DATABASE_URL or "your-" in settings.DATABASE_URL:
+                raise DatabaseNotConfigured("DATABASE_URL is not set in backend/.env")
+            _pool = ConnectionPool(
+                settings.DATABASE_URL,
+                min_size=1,
+                max_size=10,
+                kwargs={"row_factory": _row_factory},
+                check=ConnectionPool.check_connection,  # replaces connections a database restart has cut
+                open=True,
+                name="translator",
+            )
     return _pool
 
 
@@ -322,6 +333,8 @@ def is_ready() -> bool:
 def init_db() -> None:
     """Create the tables, report views and default prices (safe to run every start)."""
     with get_connection() as conn:
+        # one server at a time: several starting together would trip over each other's changes
+        conn.execute("SELECT pg_advisory_xact_lock(727274)")
         conn.execute(SCHEMA)
         for table, column, definition in _ADDED_COLUMNS:  # bring an older database up to date
             conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {definition}")

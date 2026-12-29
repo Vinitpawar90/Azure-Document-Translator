@@ -119,7 +119,9 @@ AZURE_DOCINTEL_ENDPOINT=https://<docintel-resource>.cognitiveservices.azure.com
 
 > **Keep `.env` private.** Never email it, commit it, or put real keys in `.env.example`. If a key is ever shared, regenerate it in the Azure Portal.
 
-Other optional settings (with defaults) are listed in `.env.example`: `MAX_FILE_SIZE_MB` (10), `FILE_RETENTION_DAYS` (30), `DATA_DIR`, `FRONTEND_ORIGIN`.
+Other optional settings (with defaults) are listed in `.env.example`: `MAX_FILE_SIZE_MB` (10), `FILE_RETENTION_DAYS` (30), `FEEDBACK_RETENTION_DAYS` (0 = keep), `DATA_DIR`, `FRONTEND_ORIGIN`, and the limits below.
+
+**Limits on use** (0 = no limit): `DAILY_PAGE_LIMIT_TOTAL` caps the pages everyone together may translate per day, and so your Azure bill; `MONTHLY_PAGE_LIMIT` is per browser; `TRANSLATIONS_PER_HOUR_BROWSER` (60) and `TRANSLATIONS_PER_HOUR_ADDRESS` (300) are counted per server process. **Set `DAILY_PAGE_LIMIT_TOTAL` before putting the app where others can reach it.** Browser ids are easy to change, so these limits do not replace logins.
 
 ### Step 3: Start the backend (server)
 ```bash
@@ -165,6 +167,7 @@ To use a different folder, set `DATA_DIR` in `.env`.
 | `feedback` | Feedback messages: text, page it was sent from, browser id, time, screenshot file, and the translation that was on screen (its original and translated files) |
 | `untranslated_phrases` | Text each translation left in the original language (from the check of every translation) |
 | `terms` | Names and lines never to translate, besides `glossary.txt` and `keep_as_is.txt` (see `scripts/terms.py`) |
+| `pending_deletions` | Translations whose saved files are still to be deleted; retried every 6 hours |
 | `settings` | Prices used for the cost estimate |
 
 **Usage, cost and the audit log are not shown in the app.** Only people with a login to the PostgreSQL database can see them. Users see only their own history, without costs.
@@ -263,6 +266,7 @@ During development, Vite forwards `/api` requests to the backend at 127.0.0.1:80
 | GET | `/api/history` | This browser's history |
 | GET | `/api/history/{id}/download?file=translated\|original` | Download again |
 | DELETE | `/api/history/{id}` · `/api/history` | Remove one / all (usage records are kept) |
+| GET | `/api/usage?month=YYYY-MM&tz_offset=330` | This browser's usage for a month |
 | POST | `/api/feedback` | Form fields `message`, `page` (optional), `screenshot` (optional PNG/JPEG, ≤ 5 MB) |
 
 Every request carries an `X-Client-Id` header (a random id kept in the browser's localStorage), which is used for history.
@@ -284,28 +288,40 @@ backend/
     database/db.py               PostgreSQL tables, report views, prices
     routes/                      API endpoints: translate, languages, history, feedback
     services/
-      azure_translator.py        Document Translation
-      azure_text_translator.py   Text Translation (PDF text, pictures, scanned pages)
-      glossary.py                names kept untranslated (from backend/glossary.txt)
-      keep_as_is.py              logos and taglines left untouched (from backend/keep_as_is.txt)
-      term_store.py              names/lines to keep: text files + database table, re-read every minute
-      leftover_english.py        second pass: English Azure left untranslated, in every format
-      embedded_pictures.py       text inside pictures in Word/PowerPoint/Excel files and PDFs
-      quality_check.py           checks every finished translation for text left untranslated
-      layout_check.py            free PDF layout check with stand-in translations (scripts/check_pdf.py)
-      azure_docintel_ocr.py      Document Intelligence (OCR)
-      ocr.py                     OCR entry point
-      pdf_converter.py           PDF checks, hidden-text removal, scanned pages, split/join
-      pdf_inplace.py             translates PDF text in place, keeping the layout
-      pdf_text_fix.py            re-reads unreadable Hindi PDF lines with OCR
-      text_repair.py             applies Devanagari repairs inside Word/PowerPoint files
-      image_translator.py        translates pictures
-      scanned_pdf.py             translates scanned PDF pages
-      history_service.py         history records
-      usage_service.py           cost estimate
-      audit_service.py           audit log
-      feedback_service.py        feedback storage
-      file_store.py              saved files
+      errors.py                  error type shared by all services
+      job.py                     the running translation: cancelled or not, and what Azure billed
+      limits.py                  limits on how much may be translated
+      azure/                     calls to Azure
+        azure_docintel_ocr.py    Document Intelligence (OCR)
+        azure_http.py            Azure requests, tried again when Azure is busy
+        azure_text_translator.py Text Translation (PDF text, pictures, scanned pages)
+        azure_translator.py      Document Translation
+        language_service.py      languages Azure supports
+        ocr.py                   OCR entry point
+        ocr_types.py             the text line OCR returns
+      pdf/                       PDF translation
+        layout_check.py          free PDF layout check with stand-in translations (scripts/check_pdf.py)
+        pdf_converter.py         PDF checks, hidden-text removal, scanned pages, split/join
+        pdf_inplace.py           translates PDF text in place, keeping the layout
+        pdf_text_fix.py          re-reads unreadable Hindi PDF lines with OCR
+        scanned_pdf.py           translates scanned PDF pages
+      pictures/                  text inside pictures
+        embedded_pictures.py     text inside pictures in Word/PowerPoint/Excel files and PDFs
+        image_translator.py      translates pictures
+      text/                      names to keep, repairs, untranslated text
+        glossary.py              names kept untranslated (from backend/glossary.txt)
+        keep_as_is.py            logos and taglines left untouched (from backend/keep_as_is.txt)
+        leftover_english.py      second pass: English Azure left untranslated, in every format
+        quality_check.py         checks every finished translation for text left untranslated
+        term_store.py            names/lines to keep: text files + database table, re-read every minute
+        text_repair.py           applies Devanagari repairs inside Word/PowerPoint files
+      records/                   what is saved
+        audit_service.py         audit log
+        feedback_service.py      feedback storage
+        file_store.py            saved files
+        history_service.py       history records
+        my_usage_service.py      numbers for the Usage page
+        usage_service.py         cost estimate
     utils/                       file checks, Devanagari repair rules, page/character counts,
                                  browser id, locks
 frontend/src/
@@ -343,7 +359,7 @@ It writes `<name>.check.pdf` beside each file with every problem outlined in red
 
 ### Cost calculation (`usage_service.py`)
 - Documents: characters × Document Translation price.
-- Pictures and scanned pages: OCR calls × Read price + characters × Text Translation price.
-- Hindi PDF repair: extra OCR calls × Read price.
+- PDFs, pictures and scanned pages: characters × Text Translation price + OCR calls × Read price.
+- What Azure accepted is counted as it happens (`job.py`), so second passes, and translations that failed or were cancelled half way, are included.
 
 Prices live in the database's `settings` table. If you edit them there, your edits are kept when the app restarts.
