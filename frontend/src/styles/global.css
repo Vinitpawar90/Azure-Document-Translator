@@ -34,3 +34,21 @@ button:disabled {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
+
+/* The design is drawn for a window about 974px tall. On shorter laptop windows every rem
+   (text, spacing, buttons) shrinks together, so the page keeps its look and still fits at 100% zoom. */
+@media (min-width: 761px) {
+  html {
+    font-size: clamp(75%, calc(100vh * 16 / 974), 100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

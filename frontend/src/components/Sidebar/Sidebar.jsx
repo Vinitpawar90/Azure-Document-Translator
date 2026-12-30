@@ -10,14 +10,16 @@ const NAV_ITEMS = [
 
 /**
  * Desktop: open = full width, closed = narrow strip of icons.
+ *          Hovering the menu button opens it over the page (peek); a click keeps it open.
  * Mobile:  open = slides in over the page, closed = hidden.
  * The menu button sits at the top (on mobile the header has one too, to open it).
  */
-function Sidebar({ open, isMobile, onClose, onToggle, activeView, onNavigate, onNewTranslation, historyCount }) {
+function Sidebar({ open, isMobile, peek, onPeek, onClose, onToggle, activeView, onNavigate, onNewTranslation, historyCount }) {
   const collapsed = !open && !isMobile;
   const classes = [
     'sidebar',
     collapsed && 'sidebar--collapsed',
+    peek && 'sidebar--peek',
     isMobile && 'sidebar--drawer',
     isMobile && open && 'sidebar--drawer-open',
   ]
@@ -28,9 +30,18 @@ function Sidebar({ open, isMobile, onClose, onToggle, activeView, onNavigate, on
     <>
       {isMobile && open && <div className="sidebar__backdrop" onClick={onClose} aria-hidden="true" />}
 
-      <aside id="app-sidebar" className={classes} aria-hidden={isMobile && !open ? true : undefined}>
+      <aside
+        id="app-sidebar"
+        className={classes}
+        aria-hidden={isMobile && !open ? true : undefined}
+        onPointerLeave={() => onPeek(false)}
+      >
         <div className="sidebar__top">
-          <MenuToggle open={open} onToggle={onToggle} />
+          <MenuToggle
+            open={open && !peek}
+            onToggle={onToggle}
+            onHover={isMobile || open ? undefined : () => onPeek(true)}
+          />
         </div>
 
         <button

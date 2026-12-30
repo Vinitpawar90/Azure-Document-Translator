@@ -24,9 +24,12 @@ function App() {
   // Desktop remembers expanded/collapsed; mobile always starts closed
   const [desktopOpen, setDesktopOpen] = useState(() => localStorage.getItem(SIDEBAR_KEY) !== 'false');
   const [mobileOpen, setMobileOpen] = useState(false);
+  // Desktop, collapsed: hovering the menu button opens the sidebar until the mouse leaves it
+  const [hoverOpen, setHoverOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const closeFeedback = useCallback(() => setFeedbackOpen(false), []);
-  const sidebarOpen = isMobile ? mobileOpen : desktopOpen;
+  const sidebarPeek = !isMobile && !desktopOpen && hoverOpen;
+  const sidebarOpen = isMobile ? mobileOpen : desktopOpen || sidebarPeek;
 
   useEffect(() => {
     localStorage.setItem(SIDEBAR_KEY, String(desktopOpen));
@@ -45,6 +48,7 @@ function App() {
   }, [mobileOpen]);
 
   const toggleSidebar = () => {
+    setHoverOpen(false); // a click while hovering keeps it open; a click when open closes it
     if (isMobile) setMobileOpen((open) => !open);
     else setDesktopOpen((open) => !open);
   };
@@ -74,6 +78,8 @@ function App() {
         <Sidebar
           open={sidebarOpen}
           isMobile={isMobile}
+          peek={sidebarPeek}
+          onPeek={setHoverOpen}
           onClose={() => setMobileOpen(false)}
           onToggle={toggleSidebar}
           activeView={activeView}

@@ -1,6 +1,6 @@
 .history-page {
   width: 100%;
-  max-width: 1040px;
+  max-width: 65rem;
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
@@ -31,7 +31,7 @@
 }
 
 .history-page__clear {
-  padding: 8px var(--space-md);
+  padding: 0.5rem var(--space-md);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
@@ -64,12 +64,12 @@
 }
 
 .history-page__search {
-  flex: 1 1 260px;
+  flex: 1 1 16.25rem;
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  padding: 0 12px;
-  height: 38px;
+  padding: 0 0.75rem;
+  height: 2.375rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
@@ -83,8 +83,8 @@
 
 .history-page__search svg {
   flex-shrink: 0;
-  width: 16px;
-  height: 16px;
+  width: 1rem;
+  height: 1rem;
   fill: none;
   stroke: var(--color-text-muted);
   stroke-width: 2;
@@ -103,8 +103,8 @@
 }
 
 .history-page__toolbar select {
-  height: 38px;
-  padding: 0 10px;
+  height: 2.375rem;
+  padding: 0 0.625rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
@@ -120,8 +120,8 @@
 }
 
 .history-page__button {
-  height: 36px;
-  padding: 0 14px;
+  height: 2.25rem;
+  padding: 0 0.875rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
@@ -134,7 +134,7 @@
 }
 
 .history-page__toolbar .history-page__button {
-  height: 38px;
+  height: 2.375rem;
   color: var(--color-primary);
   font-weight: 600;
 }
@@ -164,14 +164,14 @@
 
 .history-page__table {
   width: 100%;
-  min-width: 760px;
+  min-width: 47.5rem;
   border-collapse: collapse;
 }
 
 .history-page__table th {
-  padding: 12px var(--space-md);
+  padding: 0.75rem var(--space-md);
   background: #fafbfc;
-  font-size: 0.7rem;
+  font-size: max(0.7rem, 10px);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -200,9 +200,9 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-md);
-  padding: 12px var(--space-md);
+  padding: 0.75rem var(--space-md);
   border-top: 1px solid var(--color-border);
-  font-size: 0.8rem;
+  font-size: max(0.8rem, 10px);
   color: var(--color-text-muted);
 }
 
@@ -235,7 +235,7 @@
 
 .history-page__start {
   margin-top: var(--space-sm);
-  padding: 9px var(--space-lg);
+  padding: 0.5625rem var(--space-lg);
   border: none;
   border-radius: var(--radius-sm);
   background: var(--color-primary);
@@ -255,6 +255,6 @@
 
   .history-page__toolbar select,
   .history-page__toolbar .history-page__button {
-    flex: 1 1 140px;
+    flex: 1 1 8.75rem;
   }
 }

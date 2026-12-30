@@ -7,23 +7,39 @@
   display: flex;
   align-items: center;
   gap: var(--space-md);
-  min-height: 66px; /* same height with the full logo or the badge: no jump when the sidebar toggles */
+  min-height: 4.125rem; /* same height with the full logo or the badge: no jump when the sidebar toggles */
   padding: var(--space-sm) var(--space-lg) var(--space-sm) var(--space-md);
+}
+
+.header__brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
 }
 
 .header__logo {
   display: block;
-  height: 50px;
+  height: 2.5625rem;
   width: auto;
 }
 
+/* The name is the right-hand part of the full logo picture (221 of its 323 x 77 px),
+   shown on its own so it can be sized apart from the badge: change only the height */
+.header__name {
+  height: 2.55rem;
+  aspect-ratio: 221 / 77;
+  background-position: right center;
+  background-repeat: no-repeat;
+  background-size: auto 100%;
+}
+
 .header__logo--icon {
-  height: 44px;
+  height: 2.75rem;
 }
 
 .header__partner-logo {
   display: block;
-  height: 42px;
+  height: 2.625rem;
   width: auto;
   margin-left: var(--space-sm);
 }
@@ -39,8 +55,8 @@
   position: relative;
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 2.5rem;
+  height: 2.5rem;
   border: none;
   border-radius: 50%;
   background: transparent;
@@ -68,8 +84,8 @@
 }
 
 .header__icon {
-  width: 22px;
-  height: 22px;
+  width: 1.375rem;
+  height: 1.375rem;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
@@ -84,20 +100,24 @@
 @media (max-width: 600px) {
   .header__inner {
     gap: var(--space-sm);
-    min-height: 52px;
+    min-height: 3.25rem;
     padding: var(--space-sm) var(--space-md);
   }
 
   .header__logo {
-    height: 32px;
+    height: 1.65rem;
+  }
+
+  .header__name {
+    height: 1.65rem;
   }
 
   .header__logo--icon {
-    height: 36px;
+    height: 2.25rem;
   }
 
   .header__partner-logo {
-    height: 30px;
+    height: 1.875rem;
     margin-left: 0;
   }
 }

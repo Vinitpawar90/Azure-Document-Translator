@@ -18,7 +18,7 @@
 }
 
 .app__main {
-  flex: 1;
+  flex: 1 0 auto;
   display: flex;
   justify-content: center;
   align-items: flex-start;
@@ -28,5 +28,35 @@
 @media (max-width: 760px) {
   .app__main {
     padding: var(--space-lg) var(--space-md);
+  }
+}
+
+/* Desktop: header and sidebar stay in place, only the page content scrolls */
+@media (min-width: 761px) {
+  .app {
+    height: 100vh;
+  }
+
+  .app__body {
+    min-height: 0;
+  }
+
+  .app__content {
+    overflow-y: auto;
+    background:
+      radial-gradient(circle at 12% 18%, rgba(16, 151, 255, 0.13), transparent 34%),
+      radial-gradient(circle at 90% 82%, rgba(94, 92, 230, 0.11), transparent 36%);
+  }
+
+  /* the viewer and overlay lock scrolling on body; lock the content area with it */
+  body[style*='overflow: hidden'] .app__content {
+    overflow: hidden;
+  }
+}
+
+/* Very short windows: text stays readable, so tighten the spacing instead */
+@media (min-width: 761px) and (max-height: 620px) {
+  .app__main {
+    padding-block: 0.75rem;
   }
 }

@@ -286,7 +286,7 @@ backend/
     main.py                      app start-up, routes, cleanup of old files
     config/settings.py           reads .env
     database/db.py               PostgreSQL tables, report views, prices
-    routes/                      API endpoints: translate, languages, history, feedback
+    routes/                      API endpoints: translate, languages, history, usage, feedback
     services/
       errors.py                  error type shared by all services
       job.py                     the running translation: cancelled or not, and what Azure billed
@@ -329,7 +329,7 @@ frontend/src/
   components/<Name>/             Header, Sidebar, MenuToggle, FileUploader, LanguageSelector,
                                  TranslateButton, ProgressStatus, DownloadResult, HistoryItem,
                                  Footer, FeedbackDialog (each: <Name>.jsx + <Name>.css)
-  pages/                         TranslatePage, HistoryPage, HelpPage
+  pages/                         TranslatePage, HistoryPage, UsagePage, HelpPage
   hooks/                         useTranslation (translate flow), useHistory
   services/api.js                calls to the backend
   services/clientId.js           browser id

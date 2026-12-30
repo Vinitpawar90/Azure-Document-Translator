@@ -11,11 +11,16 @@ function Header({ menuOpen, onMenuToggle, showMenuToggle, onHelp, helpActive }) 
         {/* desktop: the menu button is at the top of the sidebar; mobile: the sidebar is hidden, so it is here */}
         {showMenuToggle && <MenuToggle open={menuOpen} onToggle={onMenuToggle} />}
         {/* sidebar open: full logo with the name; closed: the badge only */}
-        <img
-          className={`header__logo${menuOpen ? '' : ' header__logo--icon'}`}
-          src={menuOpen ? logo : logoIcon}
-          alt="Drag-N-Fly Studio"
-        />
+        <div className="header__brand">
+          <img
+            className={`header__logo${menuOpen ? '' : ' header__logo--icon'}`}
+            src={logoIcon}
+            alt="Drag-N-Fly Studio"
+          />
+          {menuOpen && (
+            <span className="header__name" style={{ backgroundImage: `url(${logo})` }} aria-hidden="true" />
+          )}
+        </div>
 
         <div className="header__actions">
           <button

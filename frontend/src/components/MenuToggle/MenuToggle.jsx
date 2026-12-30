@@ -1,11 +1,12 @@
 import './MenuToggle.css';
 
-function MenuToggle({ open, onToggle }) {
+function MenuToggle({ open, onToggle, onHover }) {
   return (
     <button
       type="button"
       className="menu-toggle"
       onClick={onToggle}
+      onPointerEnter={(e) => e.pointerType === 'mouse' && onHover?.()}
       aria-label={open ? 'Close menu' : 'Open menu'}
       aria-expanded={open}
       aria-controls="app-sidebar"

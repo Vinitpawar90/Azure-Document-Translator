@@ -1,5 +1,5 @@
 .sidebar {
-  width: 240px;
+  width: 15rem;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -8,12 +8,14 @@
   background: var(--color-surface);
   border-right: 1px solid var(--color-border);
   overflow: hidden;
-  transition: width 0.2s ease, padding 0.2s ease, transform 0.25s ease;
+  transition: width 0.2s ease, margin 0.2s ease, padding 0.2s ease, transform 0.25s ease;
 }
 
 .sidebar__top {
   display: flex;
+  justify-content: flex-end; /* menu button at the right edge */
   margin-bottom: calc(var(--space-sm) - var(--space-lg)); /* closer to the New translation button */
+  transition: margin-right 0.2s ease;
 }
 
 .sidebar__new {
@@ -22,8 +24,8 @@
   justify-content: center;
   gap: var(--space-sm);
   width: 100%;
-  min-height: 44px;
-  padding: 10px var(--space-md);
+  min-height: 2.75rem;
+  padding: 0.625rem var(--space-md);
   border: none;
   border-radius: var(--radius-sm);
   background: var(--color-primary);
@@ -53,8 +55,8 @@
   align-items: center;
   gap: var(--space-md);
   width: 100%;
-  min-height: 44px;
-  padding: 10px var(--space-md);
+  min-height: 2.75rem;
+  padding: 0.625rem var(--space-md);
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -65,7 +67,7 @@
 }
 
 .sidebar__item:hover {
-  background: var(--color-bg);
+  background: var(--color-primary-soft);
 }
 
 .sidebar__item--active {
@@ -82,9 +84,14 @@
   position: relative;
   display: grid;
   place-items: center;
-  width: 22px;
+  width: 1.375rem;
   flex-shrink: 0;
   font-size: 1.05rem;
+  transition: transform var(--transition);
+}
+
+.sidebar__item:hover .sidebar__icon {
+  transform: scale(1.2);
 }
 
 .sidebar__label {
@@ -92,12 +99,12 @@
 }
 
 .sidebar__badge {
-  min-width: 22px;
-  padding: 1px 7px;
+  min-width: 1.375rem;
+  padding: 1px 0.4375rem;
   border-radius: 999px;
   background: var(--color-primary);
   color: #fff;
-  font-size: 0.75rem;
+  font-size: max(0.75rem, 10px);
   font-weight: 600;
   text-align: center;
 }
@@ -106,9 +113,9 @@
 .sidebar__dot {
   position: absolute;
   top: -2px;
-  right: -4px;
-  width: 8px;
-  height: 8px;
+  right: -0.25rem;
+  width: 0.5rem;
+  height: 0.5rem;
   border-radius: 50%;
   background: var(--color-primary);
   border: 2px solid var(--color-surface);
@@ -116,12 +123,14 @@
 
 /* ---------- Desktop: collapsed to icons only ---------- */
 .sidebar--collapsed {
-  width: 76px;
+  width: 4.75rem;
   padding: var(--space-lg) var(--space-sm);
 }
 
+/* Centers the menu button in the narrow strip. Done with a margin, not justify-content, so it
+   slides smoothly: a jump under the mouse would count as a new hover and reopen the sidebar */
 .sidebar--collapsed .sidebar__top {
-  justify-content: center;
+  margin-right: var(--space-sm);
 }
 
 .sidebar--collapsed .sidebar__text {
@@ -131,13 +140,21 @@
 .sidebar--collapsed .sidebar__new,
 .sidebar--collapsed .sidebar__item {
   justify-content: center;
-  padding: 10px 0;
+  padding: 0.625rem 0;
 }
 
 .sidebar--collapsed .sidebar__new {
-  width: 44px;
+  width: 2.75rem;
   margin: 0 auto;
   border-radius: 50%;
+}
+
+/* Opened by hovering: lies over the page (the negative margin cancels the extra width), so nothing moves */
+.sidebar--peek {
+  position: relative;
+  z-index: 20;
+  margin-right: calc(4.75rem - 15rem);
+  box-shadow: 6px 0 24px rgba(15, 23, 42, 0.14);
 }
 
 /* ---------- Mobile: slide-in drawer ---------- */
@@ -147,7 +164,7 @@
   bottom: 0;
   left: 0;
   z-index: 100;
-  width: 260px;
+  width: 16.25rem;
   box-shadow: 4px 0 24px rgba(15, 23, 42, 0.15);
   transform: translateX(-105%);
   visibility: hidden;

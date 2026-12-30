@@ -69,7 +69,13 @@ function FileUploader({ file, onFileSelect, disabled }) {
     >
       <span className="file-uploader__dropzone-icon" aria-hidden="true">⬆</span>
       <p className="file-uploader__dropzone-text">
-        <strong>Drag &amp; drop</strong> your document here, or <u>browse</u>
+        {isDragging ? (
+          <strong>Drop it here to upload</strong>
+        ) : (
+          <>
+            <strong>Drag &amp; drop</strong> your document here, or <u>browse</u>
+          </>
+        )}
       </p>
       <p className="file-uploader__hint">
         Documents: DOCX, PDF, PPTX, XLSX, TXT, HTML, MD, CSV, TSV

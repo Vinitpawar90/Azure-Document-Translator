@@ -17,8 +17,8 @@
 .download-result__check {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 2.25rem;
+  height: 2.25rem;
   flex-shrink: 0;
   border-radius: 50%;
   background: var(--color-success);
@@ -46,7 +46,7 @@
 .download-result__download,
 .download-result__reset {
   flex: 1;
-  padding: 10px var(--space-md);
+  padding: 0.625rem var(--space-md);
   border-radius: var(--radius-sm);
   font-weight: 600;
   text-align: center;

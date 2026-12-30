@@ -7,14 +7,14 @@
 }
 
 .hero {
-  max-width: 880px;
+  max-width: 100%;
   text-align: center;
 }
 
 .hero__title {
   margin: 0 0 var(--space-sm);
   font-family: Georgia, 'Times New Roman', serif;
-  font-size: clamp(1.9rem, 4.5vw, 3rem);
+  font-size: clamp(1.9rem, 4vw, 3rem);
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -0.01em;
@@ -32,12 +32,19 @@
 }
 
 .hero__chip {
-  padding: 6px var(--space-md);
+  padding: 0.375rem var(--space-md);
   font-size: var(--font-size-sm);
   color: var(--color-text);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 999px;
+  transition: transform var(--transition), border-color var(--transition), box-shadow var(--transition);
+}
+
+.hero__chip:hover {
+  transform: translateY(-2px);
+  border-color: var(--color-primary);
+  box-shadow: 0 4px 12px rgba(16, 151, 255, 0.18);
 }
 
 .hero__chip::before {
@@ -48,7 +55,7 @@
 
 .translate-page {
   width: 100%;
-  max-width: 640px;
+  max-width: 40rem;
   display: flex;
   flex-direction: column;
   gap: var(--space-lg);
@@ -57,6 +64,21 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);
+  transition: box-shadow 0.3s ease, border-color 0.3s ease;
+  /* no fill-mode: a transform left on the card would trap the full-screen viewer inside it */
+  animation: translate-page-in 0.45s ease-out;
+}
+
+.translate-page:hover {
+  border-color: rgba(16, 151, 255, 0.35);
+  box-shadow: 0 12px 36px rgba(16, 151, 255, 0.14);
+}
+
+@keyframes translate-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
 }
 
 .translate-page__title {
@@ -72,5 +94,20 @@
 @media (max-width: 600px) {
   .translate-page {
     padding: var(--space-lg);
+  }
+}
+
+@media (min-width: 761px) and (max-height: 620px) {
+  .translate-view {
+    gap: 1rem;
+  }
+
+  .translate-page {
+    gap: 1rem;
+    padding: 1.25rem var(--space-xl);
+  }
+
+  .translate-page .file-uploader__dropzone {
+    padding-block: 1rem;
   }
 }
