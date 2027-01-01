@@ -5,6 +5,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.concurrency import run_in_threadpool
 
 from app.config.settings import settings
+from app.services import limits
 from app.services.records import my_usage_service
 from app.utils.client import client_id_from
 
@@ -21,3 +22,9 @@ async def my_usage(
     month = month or my_usage_service.current_month(tz_offset)
     report = await run_in_threadpool(my_usage_service.for_client, client_id_from(request), month, tz_offset)
     return {**report, "monthly_page_limit": settings.MONTHLY_PAGE_LIMIT}
+
+
+@router.get("/limit")
+async def my_limit(request: Request):
+    """How much of the monthly limit is used, as a percentage (the amount in ₹ is not sent)."""
+    return await run_in_threadpool(limits.monthly_allowance, client_id_from(request))

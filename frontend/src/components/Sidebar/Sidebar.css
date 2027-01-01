@@ -1,5 +1,5 @@
 .sidebar {
-  width: 15rem;
+  width: 16rem;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -13,19 +13,20 @@
 
 .sidebar__top {
   display: flex;
-  justify-content: flex-end; /* menu button at the right edge */
-  margin-bottom: calc(var(--space-sm) - var(--space-lg)); /* closer to the New translation button */
-  transition: margin-right 0.2s ease;
+  align-items: center;
+  gap: var(--space-sm);
+  transition: margin-left 0.2s ease;
 }
 
 .sidebar__new {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-sm);
-  width: 100%;
+  gap: var(--space-xs);
+  flex: 1;
+  min-width: 0;
   min-height: 2.75rem;
-  padding: 0.625rem var(--space-md);
+  padding: 0.625rem var(--space-sm);
   border: none;
   border-radius: var(--radius-sm);
   background: var(--color-primary);
@@ -127,10 +128,12 @@
   padding: var(--space-lg) var(--space-sm);
 }
 
-/* Centers the menu button in the narrow strip. Done with a margin, not justify-content, so it
-   slides smoothly: a jump under the mouse would count as a new hover and reopen the sidebar */
+/* The margin makes up for the smaller padding, so the menu button stays exactly where it is when the
+   sidebar opens or closes: moving under the mouse would count as a new hover and reopen it */
 .sidebar--collapsed .sidebar__top {
-  margin-right: var(--space-sm);
+  flex-direction: column;
+  align-items: flex-start;
+  margin-left: var(--space-sm);
 }
 
 .sidebar--collapsed .sidebar__text {
@@ -144,8 +147,8 @@
 }
 
 .sidebar--collapsed .sidebar__new {
+  flex: none;
   width: 2.75rem;
-  margin: 0 auto;
   border-radius: 50%;
 }
 
@@ -153,7 +156,7 @@
 .sidebar--peek {
   position: relative;
   z-index: 20;
-  margin-right: calc(4.75rem - 15rem);
+  margin-right: calc(4.75rem - 16rem);
   box-shadow: 6px 0 24px rgba(15, 23, 42, 0.14);
 }
 

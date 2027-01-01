@@ -18,7 +18,7 @@ from app.services import errors, job, limits
 from app.services.azure import azure_http, azure_text_translator, ocr
 from app.services.pdf import layout_check, pdf_converter, pdf_inplace, scanned_pdf
 from app.services.pictures import embedded_pictures, image_translator
-from app.services.records import file_store, history_service
+from app.services.records import file_store, history_service, usage_service
 from app.services.text import glossary, leftover_english as le, quality_check, text_repair
 from app.utils import file_validator
 from app.utils.body_limit import BodyLimit
@@ -384,6 +384,60 @@ def test_page_limits(monkeypatch):
         pages[key] = limit
         with pytest.raises(errors.ServiceError):
             limits.check("browser-1", None)
+
+
+@pytest.fixture
+def spent(monkeypatch):
+    """A ₹100 limit; set spent["inr"] to what the user has used."""
+    used = {"inr": 0.0}
+    monkeypatch.setattr(limits, "_recent", {})
+    monkeypatch.setattr(limits.settings, "MONTHLY_COST_LIMIT_INR", 100.0)
+    monkeypatch.setattr(limits, "_spent_this_month", lambda client: used["inr"])
+    prices = {key: float(value) for key, (value, _) in usage_service.DEFAULT_PRICES.items()}
+    monkeypatch.setattr(usage_service, "get_prices", lambda: prices)
+    return used
+
+
+@pytest.mark.parametrize("inr, percent", [(0, 0), (0.5, 1), (35, 35), (99.9, 99), (100, 100), (130, 100)])
+def test_the_monthly_limit_is_shown_as_a_percentage_only(spent, inr, percent):
+    spent["inr"] = inr
+    allowance = limits.monthly_allowance("browser-1")
+    assert allowance["used_percent"] == percent
+    assert set(allowance) == {"enabled", "used_percent", "resets_on"}  # no amount in rupees
+
+
+def test_translation_stops_when_the_monthly_limit_is_used(spent):
+    spent["inr"] = 99.9
+    limits.check("browser-1", None)
+    spent["inr"] = 100
+    with pytest.raises(errors.ServiceError) as error:
+        limits.check("browser-1", None)
+    assert error.value.status_code == 429 and "₹" not in error.value.message
+
+
+def test_a_file_costing_more_than_is_left_is_refused_before_azure(monkeypatch, recorded, spent):
+    sent = []
+    monkeypatch.setattr(routes, "translate_document", lambda *a: sent.append(1) or b"ok")
+    ten_pages = b"x" * 30000  # about 51% of the limit
+    spent["inr"] = 60
+    with pytest.raises(HTTPException) as error:
+        _post(_Request(), _upload(data=ten_pages))
+    assert error.value.status_code == 429 and "51%" in error.value.detail and "used 60%" in error.value.detail
+    assert not sent and recorded[0].cost_inr == 0
+    spent["inr"] = 40
+    assert _post(_Request(), _upload(data=ten_pages)).status_code == 200
+
+
+def test_the_cost_of_a_pdf_is_estimated_from_its_text_and_scans(spent):
+    with pymupdf.open() as pdf:
+        pdf.new_page().insert_text((50, 50), "Hello there")
+        picture = io.BytesIO()
+        Image.new("RGB", (50, 50), "white").save(picture, "PNG")
+        pdf.new_page().insert_image(pymupdf.Rect(0, 0, 500, 700), stream=picture.getvalue())
+        content = pdf.tobytes()
+    assert usage_service.estimate_file_cost(content, ".pdf") == usage_service.estimate_cost(
+        text_characters=11 + 3000, ocr_calls=1)
+    assert usage_service.estimate_file_cost(b"not a pdf", ".pdf") == 0
 
 
 def test_a_file_that_unpacks_to_gigabytes_is_refused(monkeypatch):

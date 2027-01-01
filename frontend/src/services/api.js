@@ -110,3 +110,6 @@ export async function sendFeedback(message, page, screenshotBlob, translationId)
 // month: YYYY-MM (default: this month). tz_offset makes days and months follow the user's clock.
 export const fetchUsage = (month) =>
   getJson(`/usage${query({ month, tz_offset: -new Date().getTimezoneOffset() })}`);
+
+// { enabled, used_percent, resets_on }
+export const fetchMonthlyLimit = () => getJson('/usage/limit');

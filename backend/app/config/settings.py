@@ -52,6 +52,9 @@ class Settings:
     # Saved files are deleted after this many days (0 = keep forever). The history
     # record and its usage numbers are kept.
     FILE_RETENTION_DAYS: int = int(os.getenv("FILE_RETENTION_DAYS", "30"))
+    # What each user may spend on Azure per month, in ₹ including GST (0 = no limit). Users see it
+    # only as a percentage used, in the sidebar; the amount never leaves the server.
+    MONTHLY_COST_LIMIT_INR: float = float(os.getenv("MONTHLY_COST_LIMIT_INR", "100"))
     # Pages each browser may translate per month, shown on the Usage page (0 = no limit).
     # Translations are refused once it is reached (services/limits.py).
     MONTHLY_PAGE_LIMIT: int = int(os.getenv("MONTHLY_PAGE_LIMIT", "0"))
