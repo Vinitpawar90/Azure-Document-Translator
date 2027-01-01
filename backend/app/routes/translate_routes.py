@@ -176,6 +176,7 @@ async def translate(
         ext, mime_type = validate_file(file.filename, file.size or 0)
         content = await file.read(settings.MAX_FILE_SIZE_MB * 1024 * 1024)
         check_unpacked_size(content, ext)
+        await run_in_threadpool(limits.check_file, record.client_id, content, ext)
         outcome = await _run(content, Path(original_name).stem, ext, mime_type, target_language, source)
         # what the user gets is checked for text left in the original language
         outcome.quality = await run_in_threadpool(quality_check.check, outcome.content, outcome.extension,

@@ -1,3 +1,4 @@
+import MonthlyLimit from '../MonthlyLimit/MonthlyLimit.jsx';
 import MenuToggle from '../MenuToggle/MenuToggle.jsx';
 import './Sidebar.css';
 
@@ -12,9 +13,9 @@ const NAV_ITEMS = [
  * Desktop: open = full width, closed = narrow strip of icons.
  *          Hovering the menu button opens it over the page (peek); a click keeps it open.
  * Mobile:  open = slides in over the page, closed = hidden.
- * The menu button sits at the top (on mobile the header has one too, to open it).
+ * The menu button sits beside New translation, above it when collapsed (on mobile the header has one too, to open it).
  */
-function Sidebar({ open, isMobile, peek, onPeek, onClose, onToggle, activeView, onNavigate, onNewTranslation, historyCount }) {
+function Sidebar({ open, isMobile, peek, onPeek, onClose, onToggle, activeView, onNavigate, onNewTranslation, historyCount, monthlyLimit }) {
   const collapsed = !open && !isMobile;
   const classes = [
     'sidebar',
@@ -42,17 +43,16 @@ function Sidebar({ open, isMobile, peek, onPeek, onClose, onToggle, activeView, 
             onToggle={onToggle}
             onHover={isMobile || open ? undefined : () => onPeek(true)}
           />
+          <button
+            type="button"
+            className="sidebar__new"
+            onClick={onNewTranslation}
+            title={collapsed ? 'New translation' : undefined}
+          >
+            <span className="sidebar__new-icon" aria-hidden="true">＋</span>
+            <span className="sidebar__text">New translation</span>
+          </button>
         </div>
-
-        <button
-          type="button"
-          className="sidebar__new"
-          onClick={onNewTranslation}
-          title={collapsed ? 'New translation' : undefined}
-        >
-          <span className="sidebar__new-icon" aria-hidden="true">＋</span>
-          <span className="sidebar__text">New translation</span>
-        </button>
 
         <nav className="sidebar__nav" aria-label="Main">
           {NAV_ITEMS.map((item) => {
@@ -78,6 +78,8 @@ function Sidebar({ open, isMobile, peek, onPeek, onClose, onToggle, activeView, 
             );
           })}
         </nav>
+
+        <MonthlyLimit limit={monthlyLimit} collapsed={collapsed} />
       </aside>
     </>
   );

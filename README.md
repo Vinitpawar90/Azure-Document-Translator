@@ -121,7 +121,7 @@ AZURE_DOCINTEL_ENDPOINT=https://<docintel-resource>.cognitiveservices.azure.com
 
 Other optional settings (with defaults) are listed in `.env.example`: `MAX_FILE_SIZE_MB` (10), `FILE_RETENTION_DAYS` (30), `FEEDBACK_RETENTION_DAYS` (0 = keep), `DATA_DIR`, `FRONTEND_ORIGIN`, and the limits below.
 
-**Limits on use** (0 = no limit): `DAILY_PAGE_LIMIT_TOTAL` caps the pages everyone together may translate per day, and so your Azure bill; `MONTHLY_PAGE_LIMIT` is per browser; `TRANSLATIONS_PER_HOUR_BROWSER` (60) and `TRANSLATIONS_PER_HOUR_ADDRESS` (300) are counted per server process. **Set `DAILY_PAGE_LIMIT_TOTAL` before putting the app where others can reach it.** Browser ids are easy to change, so these limits do not replace logins.
+**Limits on use** (0 = no limit): `MONTHLY_COST_LIMIT_INR` (100) is what each user may spend on Azure per month, in ₹ including GST. Users see only the percentage used, at the bottom of the sidebar; a file that needs more than is left is refused before Azure is called, and the limit resets on the 1st (India time). Until logins exist, a "user" is a browser. `DAILY_PAGE_LIMIT_TOTAL` caps the pages everyone together may translate per day, and so your Azure bill; `MONTHLY_PAGE_LIMIT` is per browser; `TRANSLATIONS_PER_HOUR_BROWSER` (60) and `TRANSLATIONS_PER_HOUR_ADDRESS` (300) are counted per server process. **Set `DAILY_PAGE_LIMIT_TOTAL` before putting the app where others can reach it.** Browser ids are easy to change, so these limits do not replace logins.
 
 ### Step 3: Start the backend (server)
 ```bash
